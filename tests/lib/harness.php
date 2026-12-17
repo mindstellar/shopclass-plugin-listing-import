@@ -140,6 +140,12 @@ function harness_core(): void
             return ABS_PATH . 'oc-content/plugins/';
         }
     }
+    if (!function_exists('osc_is_shop_mode')) {
+        function osc_is_shop_mode(): bool
+        {
+            return false;
+        }
+    }
     require_once $core . 'oc-includes/osclass/helpers/hPlugins.php';
     require_once $core . 'oc-includes/osclass/helpers/hHttpCache.php';
     require_once $core . 'oc-includes/osclass/helpers/hApi.php';
