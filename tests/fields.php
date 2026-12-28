@@ -299,7 +299,7 @@ pin('a record element the sample lacks leaves the text alone', "offer = record\n
 $rss  = '<rss version="2.0"><channel><item><title>A</title><guid>1</guid><pubDate>Mon, 28 Dec 2026 10:00:00 +0000</pubDate></item></channel></rss>';
 $said = $read($rss, 'shopclass-rss', '');
 pin('a Shopclass RSS source stays one', array('shopclass-rss', ''), array($said['s_format'], $said['s_mapping']));
-$said = $read($rss, 'xml', '');
+$said = $read(str_replace('Mon, 28 Dec 2026 10:00:00 +0000', '28/12/2026', $rss), 'xml', '');
 check('a date the check refuses is not guessed', !str_contains($said['s_mapping'], 'published_at') && str_contains($said['s_mapping'], 'guid = external_id'));
 check('a date it takes is', str_contains($read(str_replace('Mon, 28 Dec 2026 10:00:00 +0000', '2026-12-28', $rss), 'xml', '')['s_mapping'], 'pubDate = published_at'));
 
@@ -344,6 +344,38 @@ $GLOBALS['__flash'] = array();
 pin('an error message is escaped', array('error: Not a path: &lt;script&gt;x&lt;/script&gt;'), $GLOBALS['__flash']);
 $read($x, 'xml', "<img/> = record");
 check('so is what Read the feed says', preg_grep('/<img/', $GLOBALS['__flash']) === array() && $GLOBALS['__flash'] !== array());
+
+harness_section('empty feeds');
+
+pin('an XML feed with nothing in it says so', 'The feed holds no records.', Detector::detect($file('<shop></shop>'), 'xml')['error']);
+pin('so does an empty JSON list', array('The file holds no records.', 'The file holds no records.'), array(
+    FeedReader::read($file('[]'), 'json')['error'], FeedReader::read($file('{"records":[]}'), 'json')['error'],
+));
+$warned = null;
+set_error_handler(static function ($no, $message) use (&$warned) {
+    $warned = $message;
+
+    return true;
+});
+$said = FeedReader::read($file(''), 'csv')['error'];
+restore_error_handler();
+pin('and an empty file, quietly', array('The file is empty.', null), array($said, $warned));
+
+harness_section('what the screen and the preview say');
+
+$said = $read("Ref,Headline\n1,Bike\n", 'csv', "headline = title\nRef = external_id");
+ob_start();
+FieldPanel::render(array('values' => array('s_mapping' => $said['s_mapping'])));
+$shown = (string)ob_get_clean();
+check('a saved name in another case is found', !str_contains($shown, 'headline (not in this sample)') && str_contains($shown, 'value="headline" data-example="Bike" selected'));
+pin('the first field takes the focus', array(1, true), array(substr_count($shown, ' autofocus'), (bool)preg_match('/id="li_map_external_id"[^>]* autofocus>/', $shown)));
+$date = static fn (string $value) => !isset(\mindstellar\listingimport\Record\Validator::check(array('published_at' => $value))['errors']['published_at']);
+pin('RSS dates are dates', array(true, true, true), array_map($date, array('Mon, 28 Dec 2026 10:00:00 +0000', 'Mon, 28 Dec 2026 10:00:00 GMT', 'Fri, 1 Jan 2027 00:00:00 +0530')));
+pin('wrong ones are not', array(false, false, false, false), array_map($date, array('Tue, 28 Dec 2026 10:00:00 +0000', 'Mon, 32 Dec 2026 10:00:00 +0000', 'next monday', 'Mon, 28 Dec 2026')));
+$nest = (new Mapping("+pricing.amount = price.amount\n+Seller.name = contact.name\n+address.city = location.city\n+photos.url = images"))->apply(array(
+    'pricing' => array('amount' => 5), 'seller' => array('name' => 'Sam'), 'address' => array('city' => 'Moga'), 'photos' => array(array('url' => 'https://a.example/1.jpg')), 'other' => array('x' => 1),
+));
+pin('data the mapping reads is not called ignored', array('other'), array_keys(array_diff_key(\mindstellar\listingimport\Record\Validator::check($nest)['warnings'], array('external_id' => 1))));
 
 harness_section('limits');
 

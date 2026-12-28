@@ -33,16 +33,23 @@ final class FileReader
         }
 
         $data = json_decode($text, true, 64);
+        $none = array('records' => array(), 'error' => 'The file holds no records.');
+        if ($data === array()) {
+            return $none;
+        }
         if (is_array($data)) {
             $records = isset($data['records']) && is_array($data['records']) ? $data['records'] : self::wrapped($data);
             if ($records === null) {
                 return array('records' => array(), 'error' => 'The file holds several lists; it must hold one list of records.');
             }
-            if ($records !== array() && Validator::isList($records)) {
+            if ($records === array()) {
+                return $none;
+            }
+            if (Validator::isList($records)) {
                 // An entry that is no record stays as an empty one, to be reported.
                 return array('records' => array_map(static fn ($r) => is_array($r) ? $r : array(), array_values($records)), 'error' => null);
             }
-            if ($records !== array() && isset($records['external_id'])) {
+            if (isset($records['external_id'])) {
                 return array('records' => array($records), 'error' => null);
             }
         }

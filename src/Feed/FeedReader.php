@@ -162,7 +162,7 @@ final class FeedReader
         }
         arsort($counts);
         $separator = (string)key($counts);
-        $header    = array_map('trim', str_getcsv(rtrim($first, "\r\n"), $separator, '"', ''));
+        $header    = array_map(static fn ($name) => trim((string)$name), str_getcsv(rtrim($first, "\r\n"), $separator, '"', ''));
         // A header line may end in separators; they name no column.
         while ($header !== array() && end($header) === '') {
             array_pop($header);
@@ -170,7 +170,7 @@ final class FeedReader
         if ($header === array()) {
             fclose($handle);
 
-            return array('error' => 'The feed has no header row.');
+            return array('error' => $first === '' ? 'The file is empty.' : 'The feed has no header row.');
         }
 
         return array('ok' => array($handle, $separator, $header));

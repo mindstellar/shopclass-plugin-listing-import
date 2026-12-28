@@ -91,6 +91,7 @@ final class Mapping
             $name = trim((string)$name);
             self::set($record, $this->names[mb_strtolower($name)] ?? $name, $value);
         }
+        $read = array();
         foreach ($this->copies as [$theirs, $ours]) {
             // A column really called "+name" is taken by its own line above.
             if (self::child($row, $theirs) !== null) {
@@ -102,6 +103,13 @@ final class Mapping
                 continue;
             }
             self::set($record, $ours, self::find($row, $from, $ours === 'images' || strncmp($ours, 'fields.', 7) === 0));
+            $read[] = explode('.', $from)[0];
+        }
+        // Nested data that was read from is not an unknown field.
+        foreach (array_keys($record) as $key) {
+            if (!Validator::knows((string)$key) && is_array($record[$key]) && preg_grep('/^' . preg_quote((string)$key, '/') . '$/iu', $read)) {
+                unset($record[$key]);
+            }
         }
 
         return $record;

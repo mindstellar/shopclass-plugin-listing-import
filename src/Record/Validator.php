@@ -48,6 +48,12 @@ final class Validator
     /** @var array<string,string> */
     private array $warnings = array();
 
+    /** Whether a record may hold this top-level key. */
+    public static function knows(string $key): bool
+    {
+        return isset(self::KEYS[$key]);
+    }
+
     /**
      * @param array<mixed> $record
      *
@@ -246,9 +252,23 @@ final class Validator
 
     private function date(string $path, $v): void
     {
-        if (!is_string($v) || !preg_match('/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?/', $v) || strtotime($v) === false) {
+        $iso = is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?/', $v) && strtotime($v) !== false;
+        if (!$iso && !(is_string($v) && self::isRssDate($v))) {
             $this->errors[$path] = 'Must be a date such as 2026-10-01 or 2026-10-01T12:00:00Z.';
         }
+    }
+
+    /** An RSS date such as "Mon, 28 Dec 2026 10:00:00 +0000" or "... GMT", with its right weekday. */
+    private static function isRssDate(string $value): bool
+    {
+        foreach (array('D, d M Y H:i:s O', 'D, j M Y H:i:s O', 'D, d M Y H:i:s T', 'D, j M Y H:i:s T') as $format) {
+            $date = \DateTimeImmutable::createFromFormat($format, $value);
+            if ($date !== false && $date->format($format) === $value) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function url(string $path, $v): void

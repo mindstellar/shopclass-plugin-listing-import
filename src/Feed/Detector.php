@@ -244,6 +244,11 @@ final class Detector
             && XmlFeed::paths("r = record\n" . $p . ' = x')['error'] === null));
         $inside = array_slice($inside, 0, XmlFeed::MAX_PATHS - 1);
 
+        // A root with nothing in it.
+        if ($inside === array() && count($elements) === 1) {
+            return self::failed('The feed holds no records.');
+        }
+
         $found = array();
         if ($inside !== array()) {
             $mapping = $record . " = record\n";

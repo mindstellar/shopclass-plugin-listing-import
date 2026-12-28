@@ -240,6 +240,8 @@ final class FieldPanel
             echo '<th scope="col">' . self::esc($label) . '</th>';
         }
         echo '</tr></thead><tbody>';
+        // The page comes back at the table, not at the top.
+        $focus = ' autofocus';
         foreach (MappingTable::fields() as $field => $about) {
             $id       = 'li_map_' . str_replace('.', '_', $field);
             $selected = $current[$field];
@@ -250,9 +252,9 @@ final class FieldPanel
             }
             if ($selected !== '' && !isset($options['p' . $selected])) {
                 $options['p' . $selected] = array(sprintf(__('%s (not in this sample)', 'listing-import'), $selected), '', $selected);
-                // A saved XML path may leave out the prefix the feed writes.
-                foreach ($found['format'] === 'xml' ? $paths : array() as $path) {
-                    if (XmlFeed::means($selected, $path)) {
+                // As the import reads it: any case, and an XML path may leave out the prefix.
+                foreach ($paths as $path) {
+                    if ($found['format'] === 'xml' ? XmlFeed::means($selected, $path) : mb_strtolower($selected) === mb_strtolower($path)) {
                         $options['p' . $selected] = array($path, $options['p' . $path][1], $selected);
                         unset($options['p' . $path]);
                         break;
@@ -263,7 +265,8 @@ final class FieldPanel
                 . ($about['required'] ? ' <span class="badge text-bg-warning">' . self::esc(__('Required', 'listing-import')) . '</span>' : '')
                 . '</td><td data-col-name="' . self::esc($cols['source']) . '">';
             $hidden('li_was[' . $field . ']', $selected);
-            echo '<select class="form-select" id="' . $id . '" name="li_map[' . $field . ']"' . ($about['required'] ? ' aria-required="true"' : '') . '>';
+            echo '<select class="form-select" id="' . $id . '" name="li_map[' . $field . ']"' . ($about['required'] ? ' aria-required="true"' : '') . $focus . '>';
+            $focus = '';
             $example = '';
             foreach ($options as $key => $option) {
                 $value = $option[2] ?? '';
