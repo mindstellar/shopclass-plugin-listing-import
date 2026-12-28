@@ -69,6 +69,11 @@ final class CurlTransport implements Transport
                 return array('error' => 'The file is larger than the limit.');
             }
 
+            // Fewer bytes than the server's Content-Length, or an unfinished chunked body.
+            if ($errno === CURLE_PARTIAL_FILE) {
+                return array('error' => 'The download ended early.');
+            }
+
             return array('error' => $errno === CURLE_OPERATION_TIMEDOUT
                 ? 'The server did not answer in time.'
                 : 'The file could not be downloaded.');

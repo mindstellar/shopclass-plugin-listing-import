@@ -10,6 +10,9 @@ XML feeds, and word of how imports went.
 - Webhook event `ext.listing-import.run_finished`.
 - Dashboard panel with the last runs (Shopclass 7.3).
 
+### Fixed
+- A feed that ends early is refused, so it no longer deactivates listings.
+
 ## 0.3.3
 
 ### Changed

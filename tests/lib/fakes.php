@@ -320,7 +320,7 @@ final class MemoryStore implements \mindstellar\listingimport\Import\Store
 }
 
 /** Listings in an array; core's refusal can be forced for a title. */
-final class MemoryListings implements \mindstellar\listingimport\Import\Listings
+class MemoryListings implements \mindstellar\listingimport\Import\Listings
 {
     public array $items     = array();
     public array $held      = array();

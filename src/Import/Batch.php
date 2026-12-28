@@ -110,7 +110,13 @@ final class Batch
             $result = $this->importer->import($source, $record, $runId, !empty($payload['dry_run']));
             $this->store->addCounts($runId, array($result['status'] => 1));
         }
-        $this->finish($runId, $source);
+        // The record is counted: a throw now would retry the job, count it twice and could
+        // finish the run while another record never ran.
+        try {
+            $this->finish($runId, $source);
+        } catch (\Throwable $e) {
+            error_log('Listing Import: run ' . $runId . ' could not be closed: ' . $e->getMessage());
+        }
     }
 
     /**

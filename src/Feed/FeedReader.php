@@ -22,6 +22,10 @@ final class FeedReader
     /** The most records one feed may hold. */
     public const MAX_RECORDS = 5000;
 
+    public const CUT_OFF = 'The feed ends early.';
+
+    public const BROKEN_XML = 'The feed is not well-formed XML.';
+
     public const ENTITY_REFUSED = 'The feed declares a DOCTYPE or an entity; refused.';
 
     /**
@@ -94,10 +98,18 @@ final class FeedReader
         }
 
         $records = array();
-        while (($row = fgetcsv($handle, 0, $separator, '"', '')) !== false) {
+        $lastAt  = 0;
+        $last    = array();
+        while (true) {
+            $at  = (int)ftell($handle);
+            $row = fgetcsv($handle, 0, $separator, '"', '');
+            if ($row === false) {
+                break;
+            }
             if ($row === array(null) || count(array_filter($row, static fn ($cell) => trim((string)$cell) !== '')) === 0) {
                 continue;
             }
+            [$lastAt, $last] = array($at, $row);
             $flat = array();
             foreach ($header as $i => $name) {
                 if ($name !== '') {
@@ -109,9 +121,38 @@ final class FeedReader
                 break;
             }
         }
+        $cut = feof($handle) && $records !== array() && self::cutOff($handle, $lastAt, count($last) < count($header), $separator);
         fclose($handle);
+        if ($cut) {
+            return array('records' => array(), 'error' => self::CUT_OFF);
+        }
 
         return array('records' => $records, 'error' => $records === array() ? 'The feed holds no records.' : null);
+    }
+
+    /**
+     * Whether the last row stops inside a quoted cell, or is short of cells with no line end.
+     *
+     * @param resource $handle
+     */
+    private static function cutOff($handle, int $lastAt, bool $short, string $separator): bool
+    {
+        fseek($handle, $lastAt);
+        $raw = (string)stream_get_contents($handle);
+        if ($short && !preg_match('/[\r\n]$/', $raw)) {
+            return true;
+        }
+        // An open quote swallows the line added after the row.
+        $probe = fopen('php://temp', 'w+b');
+        fwrite($probe, $raw . "\nend\n");
+        rewind($probe);
+        $lastRow = array();
+        while (($row = fgetcsv($probe, 0, $separator, '"', '')) !== false) {
+            $lastRow = $row;
+        }
+        fclose($probe);
+
+        return $lastRow !== array('end');
     }
 
     /**
@@ -131,12 +172,28 @@ final class FeedReader
             return array('records' => array(), 'error' => self::ENTITY_REFUSED);
         }
 
+        $internal = libxml_use_internal_errors(true);
+        libxml_clear_errors();
+        try {
+            return self::rssStream($path);
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($internal);
+        }
+    }
+
+    /**
+     * @return array{records: array<int,array<string,mixed>>, error: ?string}
+     */
+    private static function rssStream(string $path): array
+    {
         $xml = new XMLReader();
         if (!@$xml->open($path, null, LIBXML_NONET | LIBXML_NOBLANKS)) {
             return array('records' => array(), 'error' => 'The feed is not XML.');
         }
         $records = array();
         $isXml   = false;
+        $broken  = false;
         while (@$xml->read()) {
             // The check above reads only the start; a DOCTYPE further in is caught here.
             if ($xml->nodeType === XMLReader::DOC_TYPE) {
@@ -148,7 +205,9 @@ final class FeedReader
             if ($xml->nodeType !== XMLReader::ELEMENT || $xml->localName !== 'item') {
                 continue;
             }
-            $item = @simplexml_load_string($xml->readOuterXml(), 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOCDATA);
+            // Asked before the item is parsed, which would clear the reader's own errors.
+            $broken = $broken || self::brokenXml();
+            $item   = @simplexml_load_string($xml->readOuterXml(), 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOCDATA);
             if ($item === false) {
                 continue;
             }
@@ -160,16 +219,33 @@ final class FeedReader
                 break;
             }
         }
+        $broken = $broken || self::brokenXml();
         $xml->close();
 
         if (!$isXml) {
             return array('records' => array(), 'error' => 'The feed is not XML.');
+        }
+        // A broken feed must not pass as a short one: the listings it lost would be deactivated.
+        if ($broken) {
+            return array('records' => array(), 'error' => self::BROKEN_XML);
         }
         if ($records === array()) {
             return array('records' => array(), 'error' => 'The feed holds no items.');
         }
 
         return array('records' => $records, 'error' => null);
+    }
+
+    /** Whether libxml has met an error it cannot read past, as at the end of a cut file. */
+    public static function brokenXml(): bool
+    {
+        foreach (libxml_get_errors() as $error) {
+            if ($error->level === LIBXML_ERR_FATAL) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** Whether the start of an XML file declares a DOCTYPE or an entity. */

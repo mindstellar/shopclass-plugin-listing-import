@@ -213,10 +213,8 @@ final class XmlFeed
         $xml->close();
 
         // A broken feed must not pass as a short one: the listings it lost would be deactivated.
-        foreach (libxml_get_errors() as $error) {
-            if ($error->level === LIBXML_ERR_FATAL) {
-                return self::refused('The feed is not well-formed XML.');
-            }
+        if (FeedReader::brokenXml()) {
+            return self::refused(FeedReader::BROKEN_XML);
         }
         if ($records === array()) {
             return self::refused('No element in the feed matches the record path.');

@@ -56,6 +56,8 @@ photos/photo/@src = images
 
 A path is element names joined by `/`, with `@name` for an attribute. A name without a prefix matches any namespace. Only the paths you list are read. A feed with a DOCTYPE is refused.
 
+A CSV or NDJSON feed cut between two lines looks whole unless the server sends its length, so have the server send `Content-Length`.
+
 A JSON feed can be a plain list or an object holding one list, such as `{"products": [...]}`.
 
 **Let a partner push listings**
