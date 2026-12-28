@@ -17,24 +17,36 @@ use mindstellar\listingimport\Record\Validator;
  * Turns a feed's own field names into ours, then flat names into the nested record.
  *
  * A mapping is written one per line, "their name = our name": "Headline = title",
- * "Town = location.city". A dotted name nests, so "price.amount" and "price.currency" make
- * one price; on their side it reaches into nested data. A name with no line keeps its own
- * name, and "their name = -" drops it.
+ * "Town = location.city". A dotted name of ours nests, so "price.amount" and "price.currency"
+ * make one price. A name with no line keeps its own name, and of two that reach one field the
+ * later in the record wins.
+ *
+ * "+their name = our name" copies instead: the name also keeps its other use, and may be a
+ * dotted path into nested data. "-" as our name leaves a field out.
  */
 final class Mapping
 {
-    /** Our name for a field of theirs that is not wanted. */
     public const DROP = '-';
 
-    /** @var array<int,array{0: string, 1: string}> their name, our name */
-    private array $lines;
+    public const COPY = '+';
+
+    /** @var array<string,string> their name, lower case => our name */
+    private array $names = array();
+
+    /** @var array<int,array{0: string, 1: string}> the "+" lines */
+    private array $copies = array();
 
     /**
      * @param string $text the mapping as the admin wrote it
      */
     public function __construct(string $text)
     {
-        $this->lines = self::pairs($text);
+        foreach (self::pairs($text) as [$theirs, $ours]) {
+            $this->names[mb_strtolower($theirs)] = $ours;
+            if ($theirs[0] === self::COPY && strlen($theirs) > 1) {
+                $this->copies[] = array($theirs, $ours);
+            }
+        }
     }
 
     /**
@@ -74,24 +86,22 @@ final class Mapping
      */
     public function apply(array $row): array
     {
-        $taken = array();
-        foreach ($this->lines as [$theirs]) {
-            $taken[mb_strtolower($theirs)] = true;
-        }
         $record = array();
         foreach ($row as $name => $value) {
             $name = trim((string)$name);
-            if (!isset($taken[mb_strtolower($name)])) {
-                self::set($record, $name, $value);
-            }
+            self::set($record, $this->names[mb_strtolower($name)] ?? $name, $value);
         }
-        foreach ($this->lines as [$theirs, $ours]) {
-            if ($ours === self::DROP) {
-                self::remove($record, explode('.', $theirs));
+        foreach ($this->copies as [$theirs, $ours]) {
+            // A column really called "+name" is taken by its own line above.
+            if (self::child($row, $theirs) !== null) {
                 continue;
             }
-            $value = self::find($row, $theirs, $ours === 'images' || strncmp($ours, 'fields.', 7) === 0);
-            self::set($record, $ours, $value);
+            $from = substr($theirs, 1);
+            if ($ours === self::DROP) {
+                self::remove($record, explode('.', $from));
+                continue;
+            }
+            self::set($record, $ours, self::find($row, $from, $ours === 'images' || strncmp($ours, 'fields.', 7) === 0));
         }
 
         return $record;
@@ -164,7 +174,7 @@ final class Mapping
      */
     private static function set(array &$record, string $name, $value): void
     {
-        if ($value === '' || $value === null) {
+        if ($name === self::DROP || $value === '' || $value === null) {
             return;
         }
         if ($name === 'images' && is_string($value)) {

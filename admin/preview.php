@@ -34,6 +34,11 @@ if ($source === null || $source->kind !== 'pull') {
 }
 
 // A dry run: the feed is fetched and each record is placed on this site, but nothing is written.
+if (defined('DEMO')) {
+    osc_admin_empty(array('icon' => 'bi-shield-lock', 'title' => __('This action cannot be done because it is a demo site', 'listing-import')));
+
+    return;
+}
 $read = Plugin::pull()->read($source);
 osc_admin_form_section($source->name, array(
     'spaced' => true,

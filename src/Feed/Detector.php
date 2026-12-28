@@ -11,6 +11,7 @@
 
 namespace mindstellar\listingimport\Feed;
 
+use mindstellar\listingimport\Admin\MappingTable;
 use mindstellar\listingimport\Record\Validator;
 
 /**
@@ -25,6 +26,15 @@ final class Detector
     private const RECORD_CHOICES = 20;
 
     private const EXAMPLE = 60;
+
+    /** A JSON sample is read whole, so it stays small; other flat files are cut to their start. */
+    private const JSON_BYTES = 2097152;
+
+    private const FLAT_BYTES = 1048576;
+
+    private const HEADER_BYTES = 32768;
+
+    public const TOO_LARGE = 'The sample is too large to read here. Choose a smaller sample file with a few records.';
 
     /**
      * The format a file looks to be, keeping the chosen one when it fits.
@@ -53,8 +63,8 @@ final class Detector
      * @param string      $format json, ndjson, csv or xml
      * @param string|null $record the XML record element to read, or null to propose one
      *
-     * @return array{error: ?string, record: ?string, records: array<int,string>,
-     *               paths: array<int,array{path: string, example: string, count: int}>}
+     * @return array{error: ?string, record: ?string, records: array<int,string>, counts?: array<string,int>,
+     *               paths: array<int,array{path: string, example: string, value: string, count: int}>}
      */
     public static function detect(string $path, string $format, ?string $record = null): array
     {
@@ -65,6 +75,49 @@ final class Detector
      * @return array<string,mixed>
      */
     private static function flat(string $path, string $format): array
+    {
+        $start = self::start($path, $format);
+        if ($start === null) {
+            return self::failed(self::TOO_LARGE);
+        }
+        try {
+            return self::names($start, $format);
+        } finally {
+            if ($start !== $path) {
+                @unlink($start);
+            }
+        }
+    }
+
+    /**
+     * The file, or a copy of its first lines when it is long; null when it cannot be cut.
+     */
+    private static function start(string $path, string $format): ?string
+    {
+        $size = (int)filesize($path);
+        if ($format === 'json') {
+            return $size > self::JSON_BYTES ? null : $path;
+        }
+        $head = (string)file_get_contents($path, false, null, 0, self::FLAT_BYTES);
+        if ($format === 'csv' && strcspn($head, "\r\n") > self::HEADER_BYTES) {
+            return null;
+        }
+        if ($size <= self::FLAT_BYTES) {
+            return $path;
+        }
+        $end = strrpos($head, "\n");
+        if ($end === false) {
+            return null;
+        }
+        $cut = $path . '.start';
+
+        return file_put_contents($cut, substr($head, 0, $end + 1)) === false ? null : $cut;
+    }
+
+    /**
+     * @return array<string,mixed>
+     */
+    private static function names(string $path, string $format): array
     {
         $read = FeedReader::read($path, $format);
         if ($read['error'] !== null) {
@@ -123,7 +176,7 @@ final class Detector
     private static function note(array &$found, string $path, array $values, int $count): void
     {
         // Such a name cannot be written on a mapping line.
-        if ($path === '' || $path !== trim($path) || strlen($path) > 200 || preg_match('/[=\r\n]/', $path)) {
+        if ($path === '' || !MappingTable::writable($path)) {
             return;
         }
         $key = 'p' . $path;
@@ -131,13 +184,20 @@ final class Detector
             if (count($found) >= self::PATHS) {
                 return;
             }
-            $found[$key] = array('path' => $path, 'example' => '', 'count' => 0);
+            $found[$key] = array('path' => $path, 'example' => '', 'value' => '', 'count' => 0);
         }
         $first = self::example((string)($values[0] ?? ''));
         if ($found[$key]['example'] === '' && $first !== '') {
             $found[$key]['example'] = $first;
+            $found[$key]['value']   = self::value((string)$values[0]);
         }
         $found[$key]['count'] = max($found[$key]['count'], $count);
+    }
+
+    /** The whole value, bounded, for checking it against what a record allows. */
+    private static function value(string $value): string
+    {
+        return mb_substr(trim(mb_scrub($value)), 0, 2000);
     }
 
     private static function example(string $value): string
@@ -158,6 +218,7 @@ final class Detector
         }
         $elements = $outline['elements'];
         $choices  = self::recordChoices($elements);
+        $counts = array();
         if ($record === null || !isset($elements[$record])) {
             $record = self::match($elements, $record) ?? $choices[0];
         }
@@ -178,7 +239,7 @@ final class Detector
                 $inside[] = ($relative === '' ? '' : $relative . '/') . '@' . $attr;
             }
         }
-        $inside = array_values(array_filter($inside, static fn ($p) => strlen($p) <= 200
+        $inside = array_values(array_filter($inside, static fn ($p) => MappingTable::writable($p)
             && XmlFeed::paths("r = record\n" . $p . ' = x')['error'] === null));
         $inside = array_slice($inside, 0, XmlFeed::MAX_PATHS - 1);
 
@@ -193,17 +254,21 @@ final class Detector
                 return self::failed($sample['error']);
             }
             foreach ($inside as $i => $p) {
-                $example = '';
-                $count   = 0;
+                $value = '';
+                $count = 0;
                 foreach ($sample['records'] as $values) {
-                    $example = $example !== '' ? $example : self::example((string)($values[$i][0] ?? ''));
-                    $count   = max($count, count($values[$i] ?? array()));
+                    $value = $value !== '' ? $value : self::value((string)($values[$i][0] ?? ''));
+                    $count = max($count, count($values[$i] ?? array()));
                 }
-                $found[] = array('path' => $p, 'example' => $example, 'count' => $count);
+                $found[] = array('path' => $p, 'example' => self::example($value), 'value' => $value, 'count' => $count);
             }
         }
 
-        return array('error' => null, 'record' => $record, 'records' => $choices, 'paths' => $found);
+        foreach ($choices as $choice) {
+            $counts[$choice] = $elements[$choice]['count'];
+        }
+
+        return array('error' => null, 'record' => $record, 'records' => $choices, 'counts' => $counts, 'paths' => $found);
     }
 
     /**
@@ -217,7 +282,7 @@ final class Detector
             return null;
         }
         foreach (array_keys($elements) as $key) {
-            if (substr('/' . $key, -strlen('/' . $record)) === '/' . $record) {
+            if (XmlFeed::means($record, (string)$key, true)) {
                 return (string)$key;
             }
         }
@@ -227,7 +292,7 @@ final class Detector
 
     /**
      * Elements that could hold one record each, the likeliest first: the repeating element with
-     * the most in it that is not part of another repeating one.
+     * the most in it, or one repeating inside it that looks more like a listing.
      *
      * @param array<string,array<string,mixed>> $elements
      *
@@ -251,15 +316,17 @@ final class Detector
         }
         $top = array();
         foreach ($scores as $key => $score) {
-            if ($elements[$key]['count'] < 2) {
-                continue;
+            if ($elements[$key]['count'] > 1) {
+                $top[$key] = $score;
             }
-            foreach ($scores as $other => $_) {
-                if ($elements[$other]['count'] > 1 && strncmp($key, $other . '/', strlen($other) + 1) === 0) {
-                    continue 2;
+        }
+        // Of a repeating element and one inside it, only one holds the listings.
+        foreach (array_keys($top) as $outer) {
+            foreach (array_keys($top) as $inner) {
+                if (isset($top[$outer], $top[$inner]) && strncmp((string)$inner, $outer . '/', strlen((string)$outer) + 1) === 0) {
+                    unset($top[self::isListing($elements, (string)$inner, (string)$outer) ? $outer : $inner]);
                 }
             }
-            $top[$key] = $score;
         }
         arsort($top);
         // A feed of one record: the element just under the root with the most in it.
@@ -271,6 +338,55 @@ final class Detector
         }
 
         return array_slice(array_map('strval', $choices), 0, self::RECORD_CHOICES);
+    }
+
+    /**
+     * Whether an element repeating inside another is the listing: a car in a dealer is, a photo
+     * in an advert is not.
+     *
+     * @param array<string,array<string,mixed>> $elements
+     */
+    private static function isListing(array $elements, string $inner, string $outer): bool
+    {
+        if (preg_match('/(image|photo|picture|img|media|file|variant|option|attribute|feature|tag|categor)[^\/]*$/i', $inner)) {
+            return false;
+        }
+        $mine   = self::ownFields($elements, $inner, '');
+        $theirs = self::ownFields($elements, $outer, $inner);
+        $named  = static fn (array $names) => preg_grep('/(^|:|@)(id|sku|guid|ref|reference)$/i', $names) !== array()
+            && preg_grep('/(^|:)(title|name|headline)$/i', $names) !== array();
+
+        $titled = preg_grep('/(^|:)(title|name|headline)$/i', $mine) !== array();
+
+        return ($titled && count($mine) > count($theirs)) || ($named($mine) && !$named($theirs));
+    }
+
+    /**
+     * The leaf elements and attributes of an element, less those under $without.
+     *
+     * @param array<string,array<string,mixed>> $elements
+     *
+     * @return array<int,string>
+     */
+    private static function ownFields(array $elements, string $of, string $without): array
+    {
+        $fields = array();
+        foreach ($elements as $key => $element) {
+            $key = (string)$key;
+            if (($key !== $of && strncmp($key, $of . '/', strlen($of) + 1) !== 0)
+                || ($without !== '' && ($key === $without || strncmp($key, $without . '/', strlen($without) + 1) === 0))
+            ) {
+                continue;
+            }
+            if ($key !== $of && !$element['parent']) {
+                $fields[] = substr($key, strlen($of) + 1);
+            }
+            foreach (array_keys($element['attrs']) as $attr) {
+                $fields[] = '@' . $attr;
+            }
+        }
+
+        return $fields;
     }
 
     /**

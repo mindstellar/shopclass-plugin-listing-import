@@ -32,6 +32,10 @@ final class XmlFeed
 
     public const MAX_DEPTH = 32;
 
+    public const SAMPLE_NODES = 500000;
+
+    public const SAMPLE_SECONDS = 5.0;
+
     public const MAX_PATHS = 100;
 
     private const OUTLINE_ELEMENTS = 20000;
@@ -48,6 +52,36 @@ final class XmlFeed
     public const NAME = '/^(?:[\p{L}_][\p{L}\p{N}_.\-]*:)?[\p{L}_][\p{L}\p{N}_.\-]*$/u';
 
     private const OURS = '/^[\p{L}\p{N}_\-]+(?:\.[\p{L}\p{N}_\-]+){0,3}$/u';
+
+    /**
+     * Whether a written path means an element path found in a feed, as reading does: a step
+     * with no prefix matches any.
+     *
+     * @param bool $end the written path need only be the last steps, as a record line is
+     */
+    public static function means(string $written, string $found, bool $end = false): bool
+    {
+        $steps = explode('/', trim($written, '/'));
+        $names = explode('/', $found);
+        if ($end && count($names) > count($steps)) {
+            $names = array_slice($names, -count($steps));
+        }
+        if (count($steps) !== count($names)) {
+            return false;
+        }
+        foreach ($steps as $i => $step) {
+            $name = $names[$i];
+            if (strpos($step, ':') === false) {
+                $at   = $name !== '' && $name[0] === '@' ? '@' : '';
+                $name = $at . preg_replace('/^@?(?:[^:]*:)?/', '', $name);
+            }
+            if ($step !== $name) {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /**
      * The mapping as paths, or why it cannot be used.
@@ -135,14 +169,14 @@ final class XmlFeed
      * @return array{records: array<int,array<int,array<int,string>>>, error: ?string} per record,
      *         field line index => values
      */
-    public static function sample(string $path, string $mapping, int $limit): array
+    public static function sample(string $path, string $mapping, int $limit, float $seconds = self::SAMPLE_SECONDS): array
     {
         $paths = self::paths($mapping);
         if ($paths['error'] !== null) {
             return self::refused($paths['error']);
         }
 
-        return self::quietly(static fn () => self::stream($path, $paths['record'], $paths['fields'], static fn (array $values) => $values, $limit - 1));
+        return self::quietly(static fn () => self::stream($path, $paths['record'], $paths['fields'], static fn (array $values) => $values, $limit - 1, $seconds));
     }
 
     /**
@@ -244,7 +278,7 @@ final class XmlFeed
      *
      * @return array{records: array<int,mixed>, error: ?string}
      */
-    private static function stream(string $path, array $recordSteps, array $fields, callable $shape, int $limit): array
+    private static function stream(string $path, array $recordSteps, array $fields, callable $shape, int $limit, ?float $seconds = null): array
     {
         $xml = new XMLReader();
         if (!@$xml->open($path, null, LIBXML_NONET)) {
@@ -257,8 +291,16 @@ final class XmlFeed
         $open    = array();  // text being collected: array(depth, field index, text)
         $size    = 0;
         $closed  = false;
+        $nodes   = 0;
+        $until   = $seconds === null ? null : microtime(true) + $seconds;
 
         while (count($records) <= $limit && @$xml->read()) {
+            // A sample is for the form, which must answer.
+            if ($until !== null && (++$nodes > self::SAMPLE_NODES || ($nodes % 1000 === 0 && microtime(true) > $until))) {
+                $xml->close();
+
+                return self::refused(Detector::TOO_LARGE);
+            }
             $type   = $xml->nodeType;
             $depth  = $xml->depth;
             $closed = $closed || FeedReader::closesRoot($xml);

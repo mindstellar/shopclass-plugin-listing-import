@@ -59,11 +59,16 @@ final class Upload
         Guard::post(__('Only an administrator can import listings.', 'listing-import'));
 
         $token = Params::getParamString('token');
+        if (in_array(Params::getParamString('li_do'), array('upload', 'import'), true) && Guard::demo()) {
+            osc_redirect_to(osc_route_admin_url(self::ROUTE));
+
+            return;
+        }
         switch (Params::getParamString('li_do')) {
             case 'upload':
                 $error = self::store($token);
                 if ($error !== null) {
-                    osc_add_flash_error_message($error, 'admin');
+                    Guard::error($error);
                     $token = '';
                 }
                 osc_redirect_to(osc_route_admin_url(self::ROUTE, $token === '' ? array() : array('token' => $token)));

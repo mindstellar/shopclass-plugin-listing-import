@@ -42,6 +42,8 @@ Town = location.city
 Cost = price.amount
 ```
 
+A name starts with `+` to copy it: one column can then fill two fields, and `+seller.name = contact.name` reads inside nested JSON.
+
 4. Press *Preview* to see what a fetch would import. Nothing changes. Press *Fetch now* to queue a fetch at once.
 
 **XML feeds.** *Read the feed* proposes the element that holds one record; you can pick another. As text, name the element that holds one record, then a path for each field inside it:

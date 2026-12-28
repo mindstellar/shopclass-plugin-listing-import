@@ -12,6 +12,7 @@
 namespace mindstellar\listingimport\Admin;
 
 use mindstellar\listingimport\Feed\Detector;
+use mindstellar\listingimport\Feed\XmlFeed;
 use mindstellar\listingimport\Images\Downloader;
 use mindstellar\listingimport\Images\Fetcher;
 use mindstellar\listingimport\Plugin;
@@ -37,6 +38,9 @@ final class FieldPanel
     public static function read(?Downloader $downloader = null): void
     {
         self::applyChoices();
+        if (Guard::demo()) {
+            return;
+        }
         $chosen = self::text('s_format');
         $sample = self::sampleFromUpload($error);
         $upload = $sample !== null;
@@ -61,18 +65,30 @@ final class FieldPanel
             }
         }
         if ($sample === null) {
-            osc_add_flash_error_message(sprintf(__('The feed could not be read: %s', 'listing-import'), $error), 'admin');
+            Guard::error(sprintf(__('The feed could not be read: %s', 'listing-import'), $error));
 
             return;
         }
+        // One sample at a time: the one before goes.
+        if ($sample !== self::samplePath(self::text('li_sample'))) {
+            self::forget();
+        }
 
         $format = Detector::format($sample, $chosen);
+        // Core's own RSS has its own reader and ids; it takes no field names.
+        if ($chosen === 'shopclass-rss' && $format === 'xml') {
+            @unlink($sample);
+            osc_add_flash_info_message(__('Shopclass RSS needs no field names. To name the fields yourself, choose XML as the format first.', 'listing-import'), 'admin');
+
+            return;
+        }
         $text   = self::text('s_mapping');
         $record = self::text('li_record');
-        $found  = Detector::detect($sample, $format, $record !== '' ? $record : MappingTable::record($text));
+        $picked = $record !== '' && $record !== self::text('li_record_was');
+        $found  = Detector::detect($sample, $format, $picked ? $record : (MappingTable::record($text) ?? ($record !== '' ? $record : null)));
         if ($found['error'] !== null) {
             @unlink($sample);
-            osc_add_flash_error_message(sprintf(__('The feed could not be read: %s', 'listing-import'), $found['error']), 'admin');
+            Guard::error(sprintf(__('The feed could not be read: %s', 'listing-import'), $found['error']));
 
             return;
         }
@@ -80,13 +96,40 @@ final class FieldPanel
             Params::setParam('s_format', $format);
             osc_add_flash_info_message(sprintf(__('The format is set to %s.', 'listing-import'), strtoupper($format)), 'admin');
         }
-        $text = MappingTable::propose($text, $format, array_column($found['paths'], 'path'), $found['record']);
+        $paths = array_column($found['paths'], 'path');
+        $saved = MappingTable::record($text);
+        $text  = MappingTable::propose($text, $format, $paths, $found['record'], array_column($found['paths'], 'value', 'path'), $picked);
+        self::warn($text, $format, $paths, $found['record'], $picked ? null : $saved);
         Params::setParam('s_mapping', $text);
         self::$found = $found + array(
             'format'   => $format,
             'token'    => substr(basename($sample), strlen(self::prefix())),
             'uploaded' => $upload,
         );
+    }
+
+    /**
+     * Say what of the saved names the sample does not have; they are kept as they are.
+     *
+     * @param array<int,string> $paths
+     */
+    private static function warn(string $text, string $format, array $paths, ?string $record, ?string $saved): void
+    {
+        if ($format === 'xml' && $saved !== null && $record !== null && !XmlFeed::means($saved, $record, true)) {
+            osc_add_flash_warning_message(self::esc(sprintf(__('The record element "%s" is not in what was read. The saved field names are kept.', 'listing-import'), $saved)), 'admin');
+
+            return;
+        }
+        $id = MappingTable::current($text, $format, $paths)['external_id'];
+        if ($id === '') {
+            return;
+        }
+        foreach ($paths as $path) {
+            if ($format === 'xml' ? XmlFeed::means($id, $path) : mb_strtolower($id) === mb_strtolower($path)) {
+                return;
+            }
+        }
+        osc_add_flash_warning_message(self::esc(sprintf(__('The ID field "%s" is not in what was read. It is kept: with another ID every listing would be imported again.', 'listing-import'), $id)), 'admin');
     }
 
     /**
@@ -107,6 +150,15 @@ final class FieldPanel
         Params::setParam('s_mapping', $text);
 
         return MappingTable::missing($text, $choices);
+    }
+
+    /** Delete the sample the form last read. */
+    public static function forget(): void
+    {
+        $sample = self::samplePath(self::text('li_sample'));
+        if ($sample !== null && is_file($sample)) {
+            @unlink($sample);
+        }
     }
 
     /**
@@ -138,11 +190,11 @@ final class FieldPanel
     {
         $text = (string)($spec['values']['s_mapping'] ?? '');
         echo '<div class="li-read">'
-            . '<p class="form-text mt-0">' . osc_esc_html(__('Read the feed to see its field names and match them to ours. Nothing is saved until you save the source.', 'listing-import')) . '</p>'
-            . '<label class="form-label" for="li_file">' . osc_esc_html(__('Sample file (optional, instead of the address)', 'listing-import')) . '</label>'
+            . '<p class="form-text mt-0">' . self::esc(__('Read the feed to see its field names and match them to ours. Nothing is saved until you save the source.', 'listing-import')) . '</p>'
+            . '<label class="form-label" for="li_file">' . self::esc(__('Sample file (optional, instead of the address)', 'listing-import')) . '</label>'
             . '<input type="file" class="form-control mb-2" id="li_file" name="li_file" accept=".xml,.rss,.csv,.json,.ndjson,.jsonl,.txt">'
             . '<button type="submit" class="btn btn-secondary" name="li_read" value="1" formenctype="multipart/form-data" formnovalidate>'
-            . osc_esc_html(__('Read the feed', 'listing-import')) . '</button></div>';
+            . self::esc(__('Read the feed', 'listing-import')) . '</button></div>';
         if (self::$found !== null) {
             self::table(self::$found, $text);
         }
@@ -157,7 +209,7 @@ final class FieldPanel
         $paths   = array_column($found['paths'], 'path');
         $current = MappingTable::current($text, $found['format'], $paths);
         $hidden  = static function (string $name, string $value): void {
-            echo '<input type="hidden" name="' . osc_esc_html($name) . '" value="' . osc_esc_html($value) . '">';
+            echo '<input type="hidden" name="' . self::esc($name) . '" value="' . self::esc($value) . '">';
         };
         $hidden('li_sample', $found['token']);
         $hidden('li_format', $found['format']);
@@ -165,15 +217,17 @@ final class FieldPanel
         $hidden('li_paths', (string)json_encode($paths, JSON_INVALID_UTF8_SUBSTITUTE));
         if (!empty($found['uploaded'])) {
             echo '<div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="li_keep" value="1" id="li_keep" checked>'
-                . '<label class="form-check-label" for="li_keep">' . osc_esc_html(__('Keep using the file I chose', 'listing-import')) . '</label></div>';
+                . '<label class="form-check-label" for="li_keep">' . self::esc(__('Keep using the file I chose', 'listing-import')) . '</label></div>';
         }
         if ($found['record'] !== null) {
-            echo '<div class="mt-3"><label class="form-label" for="li_record">' . osc_esc_html(__('One listing is one', 'listing-import')) . '</label>'
+            $hidden('li_record_was', $found['record']);
+            echo '<div class="mt-3"><label class="form-label" for="li_record">' . self::esc(__('One listing is one', 'listing-import')) . '</label>'
                 . '<select class="form-select" id="li_record" name="li_record">';
             foreach ($found['records'] as $record) {
-                echo '<option value="' . osc_esc_html($record) . '"' . ($record === $found['record'] ? ' selected' : '') . '>' . osc_esc_html($record) . '</option>';
+                echo '<option value="' . self::esc($record) . '"' . ($record === $found['record'] ? ' selected' : '') . '>'
+                    . self::esc($record . ' ' . sprintf(__('(%d found)', 'listing-import'), $found['counts'][$record] ?? 0)) . '</option>';
             }
-            echo '</select><div class="form-text">' . osc_esc_html(__('Changed it? Press Read the feed again.', 'listing-import')) . '</div></div>';
+            echo '</select><div class="form-text">' . self::esc(__('Changed it? Press Read the feed again.', 'listing-import')) . '</div></div>';
         }
 
         $cols = array(
@@ -183,7 +237,7 @@ final class FieldPanel
         );
         echo '<div class="table-contains-actions osc-table-stack mt-3"><table class="table li-fields"><thead><tr>';
         foreach ($cols as $label) {
-            echo '<th scope="col">' . osc_esc_html($label) . '</th>';
+            echo '<th scope="col">' . self::esc($label) . '</th>';
         }
         echo '</tr></thead><tbody>';
         foreach (MappingTable::fields() as $field => $about) {
@@ -196,10 +250,18 @@ final class FieldPanel
             }
             if ($selected !== '' && !isset($options['p' . $selected])) {
                 $options['p' . $selected] = array(sprintf(__('%s (not in this sample)', 'listing-import'), $selected), '', $selected);
+                // A saved XML path may leave out the prefix the feed writes.
+                foreach ($found['format'] === 'xml' ? $paths : array() as $path) {
+                    if (XmlFeed::means($selected, $path)) {
+                        $options['p' . $selected] = array($path, $options['p' . $path][1], $selected);
+                        unset($options['p' . $path]);
+                        break;
+                    }
+                }
             }
-            echo '<tr><td data-col-name="' . osc_esc_html($cols['field']) . '"><label for="' . $id . '">' . osc_esc_html($about['label']) . '</label>'
-                . ($about['required'] ? ' <span class="badge text-bg-warning">' . osc_esc_html(__('Required', 'listing-import')) . '</span>' : '')
-                . '</td><td data-col-name="' . osc_esc_html($cols['source']) . '">';
+            echo '<tr><td data-col-name="' . self::esc($cols['field']) . '"><label for="' . $id . '">' . self::esc($about['label']) . '</label>'
+                . ($about['required'] ? ' <span class="badge text-bg-warning">' . self::esc(__('Required', 'listing-import')) . '</span>' : '')
+                . '</td><td data-col-name="' . self::esc($cols['source']) . '">';
             $hidden('li_was[' . $field . ']', $selected);
             echo '<select class="form-select" id="' . $id . '" name="li_map[' . $field . ']"' . ($about['required'] ? ' aria-required="true"' : '') . '>';
             $example = '';
@@ -208,11 +270,11 @@ final class FieldPanel
                 if ($value === $selected) {
                     $example = $option[1];
                 }
-                echo '<option value="' . osc_esc_html($value) . '" data-example="' . osc_esc_html($option[1]) . '"'
-                    . ($value === $selected ? ' selected' : '') . '>' . osc_esc_html($option[0]) . '</option>';
+                echo '<option value="' . self::esc($value) . '" data-example="' . self::esc($option[1]) . '"'
+                    . ($value === $selected ? ' selected' : '') . '>' . self::esc($option[0]) . '</option>';
             }
-            echo '</select></td><td data-col-name="' . osc_esc_html($cols['example']) . '">'
-                . '<output for="' . $id . '" class="text-break">' . osc_esc_html($example) . '</output></td></tr>';
+            echo '</select></td><td data-col-name="' . self::esc($cols['example']) . '">'
+                . '<output for="' . $id . '" class="text-break">' . self::esc($example) . '</output></td></tr>';
         }
         echo '</tbody></table></div>';
     }
@@ -239,6 +301,12 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 HTML;
+    }
+
+    /** Escape, entities too: a name such as "a&#10;b" must stay as text. */
+    private static function esc(string $text): string
+    {
+        return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
     private static function text(string $name): string

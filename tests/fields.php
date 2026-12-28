@@ -57,7 +57,8 @@ function __($text, $domain = '')
 }
 function osc_esc_html($text)
 {
-    return htmlspecialchars((string)$text, ENT_QUOTES);
+    // As core's: an entity already written is left as it is.
+    return htmlspecialchars((string)$text, ENT_QUOTES, 'UTF-8', false);
 }
 function osc_content_path()
 {
@@ -66,6 +67,10 @@ function osc_content_path()
 function osc_add_flash_error_message($message, $section = '')
 {
     $GLOBALS['__flash'][] = 'error: ' . $message;
+}
+function osc_add_flash_warning_message($message, $section = '')
+{
+    $GLOBALS['__flash'][] = 'warning: ' . $message;
 }
 function osc_add_flash_info_message($message, $section = '')
 {
@@ -135,9 +140,9 @@ pin('are guessed', array('Ref', 'Headline', 'Details', 'Cost', 'Town'), array($g
 $json = json_encode(array('products' => array(array('id' => 7, 'name' => 'Bike', 'seller' => array('name' => 'Sam'), 'media' => array(array('url' => 'https://a.example/1.jpg'), array('url' => 'https://a.example/2.jpg'))))));
 $found = Detector::detect($file($json), 'json');
 pin('dot paths into nested data', array('id', 'name', 'seller.name', 'media.url'), $paths($found));
-$record = (new Mapping("id = external_id\nseller.name = contact.name\nmedia.url = images"))->apply(FeedReader::read($file($json), 'json')['records'][0]);
+$record = (new Mapping("id = external_id\n+seller.name = contact.name\n+media.url = images"))->apply(FeedReader::read($file($json), 'json')['records'][0]);
 pin('and the mapping reads them', array(7, 'Sam', array('https://a.example/1.jpg', 'https://a.example/2.jpg')), array($record['external_id'], $record['contact']['name'] ?? null, $record['images'] ?? null));
-pin('one source may fill two fields', array('external_id' => 'u', 'source_url' => 'u'), (new Mapping("url = external_id\nurl = source_url"))->apply(array('url' => 'u')));
+pin('one source may fill two fields', array('external_id' => 'u', 'source_url' => 'u'), (new Mapping("url = external_id\n+url = source_url"))->apply(array('url' => 'u')));
 pin('"name = -" drops a field', array('external_id' => '1'), (new Mapping('title = -'))->apply(array('external_id' => '1', 'title' => 'T')));
 pin('the format is read from the file', array('xml', 'json', 'ndjson', 'csv'), array(
     Detector::format($file($xml), 'json'), Detector::format($file($json), 'csv'),
@@ -149,11 +154,11 @@ harness_section('the table and the text');
 $names = array('Ref', 'Headline', 'Details', 'title', 'Extra');
 $text  = "Extra = fields.colour\nodd line\nDetails = title.de_DE";
 $base  = MappingTable::propose($text, 'csv', $names, null);
-pin('guesses are added, other lines kept', "Extra = fields.colour\nodd line\nDetails = title.de_DE\nRef = external_id\nDetails = description", $base);
+pin('guesses are added, other lines kept', "Extra = fields.colour\nodd line\nDetails = title.de_DE\nRef = external_id\n+Details = description", $base);
 $was = MappingTable::current($base, 'csv', $names);
 pin('a field the feed names as we do needs no line', array('Ref', 'title'), array($was['external_id'], $was['title']));
 $saved = MappingTable::merge($base, $base, 'csv', array('title' => 'Headline', 'description' => 'Details') + $was, $was, $names);
-pin('choices are written as lines', "Extra = fields.colour\nodd line\nDetails = title.de_DE\nRef = external_id\nDetails = description\nHeadline = title", $saved);
+pin('choices are written as lines', "Extra = fields.colour\nodd line\nDetails = title.de_DE\nRef = external_id\n+Details = description\nHeadline = title\ntitle = -", $saved);
 $again = MappingTable::current($saved, 'csv', $names);
 pin('and read back the same', array('Ref', 'Headline', 'Details'), array($again['external_id'], $again['title'], $again['description']));
 pin('saving again changes nothing', $saved, MappingTable::merge($saved, $saved, 'csv', $again, $again, $names));
@@ -179,8 +184,9 @@ try {
 }
 pin('a post with no token is refused before anything is read', array('token refused', array()), array($said, $GLOBALS['__flash']));
 
-$evil = '"><script>alert(1)</script>';
-$feed = "Ref,Headline,Details,\"" . str_replace('"', '""', $evil) . "\"\nC1,<img src=x onerror=1>,Good,\"' onmouseover='x\"\n";
+$evil = '"\'&><';
+$odd  = 'a"\'&amp;b';
+$feed = "Ref,Headline,Details,\"" . str_replace('"', '""', $odd) . "\"\nC1,<img src=x onerror=1>,Good,\"' onmouseover='x\"\n";
 $images = new FakeImages();
 $images->bodies['https://a.example/f.csv'] = $feed;
 Params::$request = array('s_url' => 'https://a.example/f.csv', 's_format' => 'json', 's_mapping' => 'Keep = fields.keep');
@@ -189,7 +195,7 @@ pin('reading sets the format and writes the guesses', array('csv', "Keep = field
 ob_start();
 FieldPanel::render(array('values' => array('s_mapping' => Params::$request['s_mapping'])));
 $html = (string)ob_get_clean();
-check('hostile names and values are escaped', !str_contains($html, '<script>alert') && !str_contains($html, '<img src=x') && !str_contains($html, "' onmouseover='") && str_contains($html, '&lt;script&gt;alert(1)'));
+check('hostile names and values are escaped', str_contains($html, 'a&quot;&#039;&amp;amp;b') && !str_contains($html, '<img src=x') && !str_contains($html, "' onmouseover='"));
 $dom = new DOMDocument();
 @$dom->loadHTML($html);
 $xpath  = new DOMXPath($dom);
@@ -222,7 +228,7 @@ FieldPanel::restore();
 ob_start();
 FieldPanel::render(array('values' => array('s_mapping' => Params::$request['s_mapping'])));
 check('and the table comes back with the entries', str_contains((string)ob_get_clean(), 'name="li_map[title]"'));
-Params::$request = array('s_format' => 'csv', 's_mapping' => "Keep = fields.keep\nRef = external_id\nHeadline = title\nDetails = description") + $post(array('title' => $evil));
+Params::$request = array('s_format' => 'csv', 's_mapping' => "Keep = fields.keep\nRef = external_id\nHeadline = title\nDetails = description") + $post(array('title' => $odd));
 FieldPanel::applyChoices();
 $row = FeedReader::read($file($feed), 'csv', Params::$request['s_mapping'])['records'][0];
 pin('a chosen name, however odd, reads that column', "' onmouseover='x", $row['title']);
@@ -232,6 +238,126 @@ file_put_contents($dir . 'uploads/temp/import_sample_other', $feed);
 Params::$request['li_sample'] = 'other';
 FieldPanel::read($images);
 pin('a made-up sample name opens nothing', array('error: The feed could not be read: Enter the feed address, or choose a sample file.'), $GLOBALS['__flash']);
+
+harness_section('a source saved before the table');
+
+require __DIR__ . '/lib/Mapping033.php';
+$saved = array(
+    "Headline = title\nName = title"                  => array('Name' => 'N', 'Headline' => 'H'),
+    'Headline = title'                                => array('Headline' => 'H', 'title' => 'T'),
+    "id = external_id\nid = source_url"               => array('id' => '7'),
+    "seller.name = contact.name\nseller = contact"    => array('seller' => array('name' => 'Sam')),
+    "a.b = title\nPrice = price.amount"               => array('a' => array('b' => 'nested'), 'title' => 'T', ' price ' => '5'),
+    "TOWN = location.city\nbad line\n= x\nPics = images" => array('town' => 'Moga', 'pics' => 'a|b c', 'empty' => ''),
+    ''                                                => array('external_id' => 0, 'images' => array('a', 'b')),
+);
+foreach ($saved as $text => $row) {
+    pin('as 0.3.3 read it: ' . str_replace("\n", '; ', (string)$text), (new \old\Mapping((string)$text))->apply($row), (new Mapping((string)$text))->apply($row));
+}
+// XML, as the version before the table read these lines.
+$old = "s:product = record\ns:code = external_id\ns:title = title\ns:title = description\nphoto = images";
+$x   = '<s:shop xmlns:s="urn:x"><s:product><s:code>C1</s:code><s:id>900</s:id><s:title>A</s:title><photo>u1</photo><photo>u2</photo></s:product></s:shop>';
+pin('an XML mapping reads as before', array(array('external_id' => 'C1', 'title' => 'A', 'description' => 'A', 'images' => array('u1', 'u2'))), FeedReader::read($file($x), 'xml', $old)['records']);
+$bare = "product = record\ncode = external_id\ntitle = title";
+pin('an XML mapping without prefixes too', array('C1'), array_column(FeedReader::read($file($x), 'xml', $bare)['records'], 'external_id'));
+
+harness_section('Read the feed on a saved source');
+
+$read = static function (string $body, string $format, string $mapping, array $more = array()) {
+    $images = new FakeImages();
+    $images->bodies['https://a.example/f'] = $body;
+    $GLOBALS['__flash'] = array();
+    Params::$request = $more + array('s_url' => 'https://a.example/f', 's_format' => $format, 's_mapping' => $mapping);
+    FieldPanel::read($images);
+
+    return Params::$request;
+};
+$said = $read($x, 'xml', $bare);
+check('names without prefixes keep their lines', str_starts_with($said['s_mapping'], $bare));
+pin('and the same ids', array('C1'), array_column(FeedReader::read($file($x), 'xml', $said['s_mapping'])['records'], 'external_id'));
+$gone = "product = record\nnumber = external_id\ntitle = title";
+$said = $read($x, 'xml', $gone);
+check('an id name the feed lacks is kept', str_contains($said['s_mapping'], 'number = external_id') && !str_contains($said['s_mapping'], 's:id = external_id') && !str_contains($said['s_mapping'], 's:code = external_id'));
+check('with a warning', preg_grep('/^warning: .*number/', $GLOBALS['__flash']) !== array());
+$said = $read($x, 'xml', "offer = record\nnumber = external_id");
+pin('a record element the sample lacks leaves the text alone', "offer = record\nnumber = external_id", $said['s_mapping']);
+$rss  = '<rss version="2.0"><channel><item><title>A</title><guid>1</guid><pubDate>Mon, 28 Dec 2026 10:00:00 +0000</pubDate></item></channel></rss>';
+$said = $read($rss, 'shopclass-rss', '');
+pin('a Shopclass RSS source stays one', array('shopclass-rss', ''), array($said['s_format'], $said['s_mapping']));
+$said = $read($rss, 'xml', '');
+check('a date the check refuses is not guessed', !str_contains($said['s_mapping'], 'published_at') && str_contains($said['s_mapping'], 'guid = external_id'));
+check('a date it takes is', str_contains($read(str_replace('Mon, 28 Dec 2026 10:00:00 +0000', '2026-12-28', $rss), 'xml', '')['s_mapping'], 'pubDate = published_at'));
+
+harness_section('one name, two fields');
+
+foreach (array(array('title', 'description', "external_id,title,price\n1,Bike,5\n"), array('source_url', 'external_id', "source_url,title\nu,Bike\n")) as [$column, $field, $body]) {
+    $names = array_column(Detector::detect($file($body), 'csv')['paths'], 'path');
+    $base  = MappingTable::propose('', 'csv', $names, null);
+    $was   = MappingTable::current($base, 'csv', $names);
+    $text  = MappingTable::merge($base, $base, 'csv', array($field => $column) + $was, $was, $names);
+    $row   = FeedReader::read($file($body), 'csv', $text)['records'][0];
+    pin($column . ' fills ' . $field . ' and keeps its own', array($row[$column] ?? null, false), array($row[$field] ?? null, ($row[$column] ?? null) === null));
+}
+
+harness_section('record elements and names');
+
+$cars = '<feed><dealer><name>D</name><cars><car><id>1</id><title>A</title></car><car><id>2</id><title>B</title></car></cars></dealer><dealer><name>E</name><cars><car><id>3</id><title>C</title></car></cars></dealer></feed>';
+$found = Detector::detect($file($cars), 'xml');
+pin('the cars in the dealers are the listings, all counted', array('feed/dealer/cars/car', 3), array($found['record'], $found['counts']['feed/dealer/cars/car'] ?? null));
+$read($cars, 'xml', '');
+ob_start();
+FieldPanel::render(array('values' => array('s_mapping' => Params::$request['s_mapping'])));
+check('and the number is shown', str_contains((string)ob_get_clean(), 'feed/dealer/cars/car (3 found)'));
+pin('"-" leaves a field out of XML too', array(array('external_id' => '1')), FeedReader::read($file('<r><p><id>1</id><t>A</t></p></r>'), 'xml', "r/p = record\nid = external_id\nt = -")['records']);
+pin('a category id is not the ID', array(), array_intersect_key(MappingTable::guess(array('category.id', 'seller/id')), array('external_id' => 1)));
+
+harness_section('hostile feeds');
+
+$bad   = array('<script>x</script>:title', 'evil&#10;contact&#61;owner&#10;x:title', 'a&NewLine;b:description', 'c&equals;d', "e\tf:title");
+$body  = '"' . implode('","', $bad) . "\",ok\n1,2,3,4,5,6\n";
+$found = Detector::detect($file($body), 'csv');
+pin('names that read as markup or a new line are not offered', array('ok'), array_column($found['paths'], 'path'));
+pin('nor guessed', array(), MappingTable::guess($bad));
+pin('nor written when posted', 'a = title', MappingTable::merge('a = title', 'a = title', 'csv', array('title' => $bad[1]), array('title' => 'a'), array()));
+$found = Detector::detect($file('{"<b>":1,"ok":2}'), 'json');
+pin('a JSON key too', array('ok'), array_column($found['paths'], 'path'));
+$GLOBALS['__flash'] = array();
+\mindstellar\listingimport\Admin\Guard::error('Not a path: <script>x</script>');
+pin('an error message is escaped', array('error: Not a path: &lt;script&gt;x&lt;/script&gt;'), $GLOBALS['__flash']);
+$read($x, 'xml', "<img/> = record");
+check('so is what Read the feed says', preg_grep('/<img/', $GLOBALS['__flash']) === array() && $GLOBALS['__flash'] !== array());
+
+harness_section('limits');
+
+$start = microtime(true);
+$found = Detector::detect($file('<r>' . str_repeat('<b/>', 1000000) . '</r>'), 'xml');
+check('a huge element list is refused quickly', $found['error'] === Detector::TOO_LARGE && microtime(true) - $start < 5, (string)$found['error']);
+pin('the time cap stops a sample', Detector::TOO_LARGE, \mindstellar\listingimport\Feed\XmlFeed::sample($file('<r><p>' . str_repeat('<b/>', 5000) . '</p></r>'), "r/p = record\nb = x", 5, 0.0)['error']);
+pin('a large JSON sample is refused', Detector::TOO_LARGE, Detector::detect($file('[' . str_repeat('{"a":1},', 300000) . '{"a":1}]'), 'json')['error']);
+pin('a CSV header of endless columns too', Detector::TOO_LARGE, Detector::detect($file(str_repeat('a,', 20000) . "\n1\n"), 'csv')['error']);
+$long  = "id,title\n" . str_repeat('1,' . str_repeat('x', 1000) . "\n", 2000) . "2,\"cut";
+$found = Detector::detect($file($long), 'csv');
+pin('a long CSV is read from its start', array(null, array('id', 'title')), array($found['error'], array_column($found['paths'], 'path')));
+check('and the cut copy goes', !is_file($dir . 'feed.start'));
+
+harness_section('samples');
+
+$samples = static fn () => count(glob($dir . 'uploads/temp/import_sample_[0-9a-f]*') ?: array());
+array_map('unlink', glob($dir . 'uploads/temp/*') ?: array());
+$said  = $read($csv, 'csv', '');
+ob_start();
+FieldPanel::render(array('values' => array('s_mapping' => $said['s_mapping'])));
+preg_match('/name="li_sample" value="([0-9a-f]{32})"/', (string)ob_get_clean(), $token);
+$read($csv, 'csv', '', array('li_sample' => $token[1] ?? ''));
+pin('reading again keeps one sample', 1, $samples());
+Params::$request = array('li_sample' => basename((string)(glob($dir . 'uploads/temp/*')[0] ?? ''), ''));
+Params::$request['li_sample'] = substr(Params::$request['li_sample'], -32);
+FieldPanel::forget();
+pin('and a save deletes it', 0, $samples());
+
+define('DEMO', true);
+$read($csv, 'csv', '');
+pin('a demo site fetches nothing', array(0, array('warning: This action cannot be done because it is a demo site')), array($samples(), $GLOBALS['__flash']));
 
 array_map('unlink', glob($dir . 'uploads/temp/*') ?: array());
 array_map('unlink', glob($dir . 'feed') ?: array());

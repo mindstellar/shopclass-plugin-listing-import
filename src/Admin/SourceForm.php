@@ -91,7 +91,7 @@ final class SourceForm
                 ->default('json')
             ->custom('li_fields', array(FieldPanel::class, 'render'), __('Fields', 'listing-import'))
                 ->dependsOn('e_kind', 'pull')
-            ->textarea('s_mapping', __('Field names', 'listing-import'), __('One per line: their name = our name, e.g. "Headline = title" or "Town = location.city". For XML, name the record element and a path for each field: "shop/product = record", "@id = external_id", "details/name = title", "photos/photo/@src = images".', 'listing-import'))
+            ->textarea('s_mapping', __('Field names', 'listing-import'), __('One per line: their name = our name, e.g. "Headline = title" or "Town = location.city". For XML, name the record element and a path for each field: "shop/product = record", "@id = external_id", "details/name = title", "photos/photo/@src = images". "+seller.name = contact.name" also reads inside nested data.', 'listing-import'))
                 ->dependsOn('e_kind', 'pull')
                 ->set('rows', 8)
                 ->set('maxlength', 20000)

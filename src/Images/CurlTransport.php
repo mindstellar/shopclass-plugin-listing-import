@@ -44,6 +44,9 @@ final class CurlTransport implements Transport
             CURLOPT_RESOLVE          => array($host . ':' . $port . ':' . (strpos($ip, ':') !== false ? '[' . $ip . ']' : $ip)),
             CURLOPT_PROTOCOLS        => CURLPROTO_HTTP | CURLPROTO_HTTPS,
             CURLOPT_FOLLOWLOCATION   => false,
+            // A proxy from the environment would connect for us and skip the pinned address.
+            CURLOPT_PROXY            => '',
+            CURLOPT_NOPROXY          => '*',
             CURLOPT_FILE             => $out,
             CURLOPT_CONNECTTIMEOUT   => 5,
             CURLOPT_TIMEOUT          => $this->timeout,

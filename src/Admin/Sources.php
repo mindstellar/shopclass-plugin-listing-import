@@ -80,6 +80,9 @@ final class Sources
 
                 return;
             case 'fetch':
+                if (Guard::demo()) {
+                    break;
+                }
                 $source = $id === null ? null : (new DbStore())->source($id);
                 if ($source === null || $source->kind !== 'pull') {
                     osc_add_flash_error_message(__('That source has no feed to fetch.', 'listing-import'), 'admin');
@@ -120,7 +123,7 @@ final class Sources
         $page    = SourceForm::register($id);
         $missing = FieldPanel::applyChoices();
         if ($missing !== array() && Params::getParamString('e_kind') === 'pull') {
-            osc_add_flash_error_message(sprintf(__('Not saved. Choose what these come from in the feed: %s', 'listing-import'), implode(', ', $missing)), 'admin');
+            Guard::error(sprintf(__('Not saved. Choose what these come from in the feed: %s', 'listing-import'), implode(', ', $missing)));
             self::$retry = self::posted($page);
             FieldPanel::restore();
 
@@ -130,13 +133,14 @@ final class Sources
         if ($result['errors'] !== array()) {
             FieldPanel::restore();
             foreach ($result['errors'] as $error) {
-                osc_add_flash_error_message($error, 'admin');
+                Guard::error((string)$error);
             }
             // No redirect: the editor draws this request's values again.
             self::$retry = $result['values'];
 
             return;
         }
+        FieldPanel::forget();
         Plugin::notifier()->setMail((int)($result['id'] ?? $id), !empty($result['values']['b_mail_on_fail']));
         osc_add_flash_ok_message(__('The source is saved.', 'listing-import'), 'admin');
         osc_redirect_to(osc_route_admin_url(self::ROUTE));

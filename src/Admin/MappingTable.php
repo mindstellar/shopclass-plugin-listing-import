@@ -12,6 +12,8 @@
 namespace mindstellar\listingimport\Admin;
 
 use mindstellar\listingimport\Feed\Mapping;
+use mindstellar\listingimport\Feed\XmlFeed;
+use mindstellar\listingimport\Record\Validator;
 
 /**
  * The field table's rules: which of our fields there are, what a feed's names most likely
@@ -102,7 +104,7 @@ final class MappingTable
     public static function guess(array $paths): array
     {
         $names = array();
-        foreach ($paths as $path) {
+        foreach (array_filter($paths, array(self::class, 'writable')) as $path) {
             $steps = preg_split('#[./]#', $path);
             $steps = array_map(static fn ($s) => (string)preg_replace('/^.*:|[^\p{L}\p{N}]/u', '', mb_strtolower($s)), $steps);
             $last  = (string)array_pop($steps);
@@ -115,7 +117,7 @@ final class MappingTable
             }
             $full = implode('', $steps) . $last;
             // The plain "name" of a seller or a category is not the listing's.
-            if (in_array($above, self::OTHERS, true) && in_array($last, array('name', 'title'), true)) {
+            if (in_array($above, self::OTHERS, true) && in_array($last, array('id', 'name', 'title'), true)) {
                 $last = '';
             }
             $names[] = array('path' => $path, 'full' => $full, 'last' => $last, 'depth' => count($steps));
@@ -160,9 +162,11 @@ final class MappingTable
         if ($format === 'xml') {
             return $current;
         }
-        $taken = array_map(static fn ($pair) => mb_strtolower($pair[0]), $lines);
         foreach ($current as $field => $source) {
-            if ($source === '' && !in_array($field, $taken, true) && self::find($paths, $field) !== null) {
+            // "+name" reads "name", unless a column is really called that.
+            if (strlen($source) > 1 && $source[0] === Mapping::COPY && self::find($paths, $source) === null) {
+                $current[$field] = substr($source, 1);
+            } elseif ($source === '' && self::byName($lines, $paths, $field)) {
                 $current[$field] = (string)self::find($paths, $field);
             }
         }
@@ -172,35 +176,62 @@ final class MappingTable
 
     /**
      * Where the table starts after reading a feed: what the text says, else a guess. Guesses
-     * are written into the text, so what is shown is what a save stores.
+     * are written into the text, so what is shown is what a save stores. What the text already
+     * says is never replaced, unless the admin picked another record element.
      *
-     * @param array<int,string> $paths
-     * @param string|null       $record the XML record element
+     * @param array<int,string>    $paths
+     * @param string|null          $record the XML record element read
+     * @param array<string,string> $values path => a value from the feed, to check guesses with
+     * @param bool                 $picked the admin chose the record element just now
      *
      * @return string the text
      */
-    public static function propose(string $text, string $format, array $paths, ?string $record): string
+    public static function propose(string $text, string $format, array $paths, ?string $record, array $values = array(), bool $picked = false): string
     {
         if ($format === 'xml' && $record !== null) {
             $written = self::record($text);
-            // Another record element: paths read inside the old one mean nothing in it.
-            if ($written !== null && substr('/' . $record, -strlen('/' . $written)) !== '/' . $written) {
-                $text = self::without($text, $paths);
+            if ($written === null) {
                 $text = self::setRecord($text, $record);
-            } elseif ($written === null) {
-                $text = self::setRecord($text, $record);
+            } elseif (!XmlFeed::means($written, $record, true)) {
+                // A saved record element that this sample lacks stays, and so do its paths.
+                if (!$picked) {
+                    return $text;
+                }
+                $text = self::setRecord(self::without($text, $paths), $record);
             }
         }
         $current = self::current($text, $format, $paths);
         $used    = array_filter($current);
         foreach (self::guess($paths) as $field => $path) {
-            if ($current[$field] === '' && !in_array($path, $used, true) && !self::dropped($text, $field)) {
-                $text   = self::set($text, $format, $field, $path, $paths);
-                $used[] = $path;
+            if ($current[$field] !== '' || self::dropped($text, $field) || !self::accepts($field, (string)($values[$path] ?? ''))) {
+                continue;
             }
+            foreach ($used as $source) {
+                if ($source === $path || ($format === 'xml' && XmlFeed::means($source, $path))) {
+                    continue 2;
+                }
+            }
+            $text   = self::set($text, $format, $field, $path, $paths);
+            $used[] = $path;
         }
 
         return $text;
+    }
+
+    /** Whether a record would be accepted with this value in this field. */
+    public static function accepts(string $field, string $value): bool
+    {
+        if ($value === '') {
+            return true;
+        }
+        $record = (new Mapping('value = ' . $field))->apply(array('value' => $value));
+        foreach (array_keys(Validator::check($record)['errors']) as $at) {
+            if ($at === $field || strncmp($at, $field . '.', strlen($field) + 1) === 0) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -265,16 +296,49 @@ final class MappingTable
         return trim($record . ' = ' . self::RECORD . "\n" . $rest);
     }
 
-    /** The text less the table's lines whose source the feed does not have. */
+    /**
+     * The text less the table's lines whose path the record element lacks. The id's line stays:
+     * another id would import every listing again.
+     *
+     * @param array<int,string> $paths
+     */
     private static function without(string $text, array $paths): string
     {
-        return self::filter($text, static fn (array $pair) => !isset(self::GUESSES[$pair[1]]) || in_array($pair[0], $paths, true));
+        return self::filter($text, static function (array $pair) use ($paths) {
+            if (!isset(self::GUESSES[$pair[1]]) || $pair[1] === 'external_id') {
+                return true;
+            }
+            foreach ($paths as $path) {
+                if (XmlFeed::means($pair[0], $path)) {
+                    return true;
+                }
+            }
+
+            return false;
+        });
+    }
+
+    /**
+     * Whether a field is read from the name the feed shares with it: no line renames it.
+     *
+     * @param array<int,array{0: string, 1: string}> $lines
+     * @param array<int,string>                      $paths
+     */
+    private static function byName(array $lines, array $paths, string $field): bool
+    {
+        foreach ($lines as [$theirs]) {
+            if (mb_strtolower($theirs) === $field || mb_strtolower($theirs) === Mapping::COPY . $field) {
+                return false;
+            }
+        }
+
+        return self::find($paths, $field) !== null;
     }
 
     private static function dropped(string $text, string $field): bool
     {
         foreach (Mapping::pairs($text) as [$theirs, $ours]) {
-            if ($ours === Mapping::DROP && mb_strtolower($theirs) === $field) {
+            if ($ours === Mapping::DROP && ltrim(mb_strtolower($theirs), Mapping::COPY) === $field) {
                 return true;
             }
         }
@@ -289,17 +353,17 @@ final class MappingTable
      */
     private static function set(string $text, string $format, string $field, string $source, array $paths): string
     {
-        $flat    = $format !== 'xml';
-        $byName  = $flat && self::find($paths, $field) !== null;
-        $lines   = $text === '' ? array() : preg_split('/\r\n|\n|\r/', $text);
-        $at      = null;
+        $flat  = $format !== 'xml';
+        $own   = $flat && self::find($paths, $field) !== null;
+        $lines = $text === '' ? array() : preg_split('/\r\n|\n|\r/', $text);
+        $at    = null;
         foreach ($lines as $i => $line) {
             $pair = Mapping::pair($line);
             if ($pair === null) {
                 continue;
             }
             // "name = -" lines are replaced by the choice that concerns that name.
-            if ($pair[1] === Mapping::DROP && (mb_strtolower($pair[0]) === $field || mb_strtolower($pair[0]) === mb_strtolower($source))) {
+            if ($pair[1] === Mapping::DROP && in_array(ltrim(mb_strtolower($pair[0]), Mapping::COPY), array($field, mb_strtolower($source)), true)) {
                 unset($lines[$i]);
             } elseif ($pair[1] === $field) {
                 // Photos may come from several places: only the first is the table's.
@@ -311,29 +375,61 @@ final class MappingTable
                 }
             }
         }
-        $taken = false;
+        // Their names that a plain line already sends somewhere.
+        $renamed = array();
         foreach ($lines as $line) {
-            $pair  = Mapping::pair($line);
-            $taken = $taken || ($pair !== null && mb_strtolower($pair[0]) === $field);
+            $pair = Mapping::pair($line);
+            if ($pair !== null) {
+                $renamed[mb_strtolower($pair[0])] = true;
+            }
         }
-        $new = null;
-        if ($source === '') {
-            $new = $byName && !$taken ? $field . ' = ' . Mapping::DROP : null;
-        } elseif (!$flat || mb_strtolower($source) !== $field || $taken) {
-            $new = $source . ' = ' . $field;
+        $new    = array();
+        $nested = static fn (string $name) => $format !== 'csv' && strpos($name, '.') !== false;
+        $free   = $own && !isset($renamed[$field]);
+        $same   = mb_strtolower($source) === $field;
+        if ($source !== '' && !$flat) {
+            $new[] = $source . ' = ' . $field;
+        } elseif ($source !== '' && $same) {
+            // Read by its own name, unless a line took the name elsewhere.
+            if (isset($renamed[$field])) {
+                $new[] = Mapping::COPY . $source . ' = ' . $field;
+            }
+        } elseif ($source !== '') {
+            // A name with another use is copied, so that use stays.
+            $lower = mb_strtolower($source);
+            $copy  = $nested($source) || isset($renamed[$lower]) || (isset(self::GUESSES[$lower]) && self::find($paths, $source) !== null);
+            $new[] = ($copy ? Mapping::COPY : '') . $source . ' = ' . $field;
+            // The feed's own column of this name must not compete with the choice.
+            if ($free) {
+                $new[] = ($nested($field) ? Mapping::COPY : '') . $field . ' = ' . Mapping::DROP;
+            }
+        } elseif ($free) {
+            $new[] = ($nested($field) ? Mapping::COPY : '') . $field . ' = ' . Mapping::DROP;
         }
-        if ($new !== null) {
-            $lines[$at ?? (count($lines) === 0 ? 0 : max(array_keys($lines)) + 1)] = $new;
-            ksort($lines);
+        if ($new !== array()) {
+            $lines = array_values($lines);
+            $to    = 0;
+            foreach (preg_split('/\r\n|\n|\r/', $text) as $i => $line) {
+                if ($i === $at) {
+                    break;
+                }
+                $to += in_array($line, $lines, true) ? 1 : 0;
+            }
+            array_splice($lines, $at === null ? count($lines) : $to, 0, $new);
         }
 
         return implode("\n", $lines);
     }
 
-    /** Whether a name from the feed can stand on a mapping line. */
-    private static function writable(string $source): bool
+    /**
+     * Whether a name from the feed can stand on a mapping line: nothing that reads as markup,
+     * a new line or a second "=", written plainly or as an entity.
+     */
+    public static function writable(string $source): bool
     {
-        return strlen($source) <= 200 && $source === trim($source) && !preg_match('/[=\r\n]/', $source);
+        $plain = html_entity_decode($source, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return strlen($source) <= 200 && $source === trim($source) && preg_match('/[<>=\p{Cc}]/u', $plain) === 0;
     }
 
     /**

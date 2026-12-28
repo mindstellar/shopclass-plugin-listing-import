@@ -16,6 +16,8 @@ XML feeds, and word of how imports went.
 - A feed that ends early is refused, so it no longer deactivates listings.
 - XML and RSS feeds must be read to the end; a CSV with a short last row imports without deactivating anything.
 - A refused record no longer deactivates its listing, and a record with no readable id stops all deactivation in that run.
+- Downloads no longer use a proxy set in the server's environment.
+- A demo site no longer fetches or takes files from these screens.
 
 ## 0.3.3
 
