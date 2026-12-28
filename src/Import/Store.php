@@ -75,6 +75,9 @@ interface Store
     /** Whether a run refused a record whose external id could not be read. */
     public function hasUnidentified(int $runId): bool;
 
+    /** Whether a run's log holds this message. */
+    public function logged(int $runId, string $message): bool;
+
     /** Mark a run finished once every one of its records is counted; true when this call did. */
     public function closeIfDone(int $runId): bool;
 

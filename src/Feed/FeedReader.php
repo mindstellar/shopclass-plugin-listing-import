@@ -33,7 +33,8 @@ final class FeedReader
      * @param string $format  json, ndjson, csv, xml or shopclass-rss
      * @param string $mapping field names, as the admin wrote them
      *
-     * @return array{records: array<int,array<string,mixed>>, error: ?string}
+     * @return array{records: array<int,array<string,mixed>>, error: ?string, partial?: bool} partial when
+     *         the last row may be cut off
      */
     public static function read(string $path, string $format, string $mapping = ''): array
     {
@@ -91,7 +92,11 @@ final class FeedReader
         arsort($counts);
         $separator = (string)key($counts);
         $header    = array_map('trim', str_getcsv(rtrim($first, "\r\n"), $separator, '"', ''));
-        if (count(array_filter($header, 'strlen')) === 0) {
+        // A header line may end in separators; they name no column.
+        while ($header !== array() && end($header) === '') {
+            array_pop($header);
+        }
+        if ($header === array()) {
             fclose($handle);
 
             return array('records' => array(), 'error' => 'The feed has no header row.');
@@ -121,30 +126,31 @@ final class FeedReader
                 break;
             }
         }
-        $cut = feof($handle) && $records !== array() && self::cutOff($handle, $lastAt, count($last) < count($header), $separator);
+        $open    = false;
+        $partial = false;
+        if (feof($handle) && $records !== array()) {
+            fseek($handle, $lastAt);
+            $tail = (string)stream_get_contents($handle);
+            $open = self::openQuote($tail, $separator);
+            // Short of cells and with no line end, the last row may be cut off, or may only
+            // leave optional cells out. It is imported, but proves nothing about what follows.
+            $partial = count($last) < count($header) && !preg_match('/[\r\n]$/', $tail);
+        }
         fclose($handle);
-        if ($cut) {
+        if ($open) {
             return array('records' => array(), 'error' => self::CUT_OFF);
         }
 
-        return array('records' => $records, 'error' => $records === array() ? 'The feed holds no records.' : null);
+        return array('records' => $records, 'error' => $records === array() ? 'The feed holds no records.' : null)
+            + ($partial ? array('partial' => true) : array());
     }
 
-    /**
-     * Whether the last row stops inside a quoted cell, or is short of cells with no line end.
-     *
-     * @param resource $handle
-     */
-    private static function cutOff($handle, int $lastAt, bool $short, string $separator): bool
+    /** Whether the last row stops inside a quoted cell. */
+    private static function openQuote(string $tail, string $separator): bool
     {
-        fseek($handle, $lastAt);
-        $raw = (string)stream_get_contents($handle);
-        if ($short && !preg_match('/[\r\n]$/', $raw)) {
-            return true;
-        }
         // An open quote swallows the line added after the row.
         $probe = fopen('php://temp', 'w+b');
-        fwrite($probe, $raw . "\nend\n");
+        fwrite($probe, $tail . "\nend\n");
         rewind($probe);
         $lastRow = array();
         while (($row = fgetcsv($probe, 0, $separator, '"', '')) !== false) {
@@ -194,6 +200,7 @@ final class FeedReader
         $records = array();
         $isXml   = false;
         $broken  = false;
+        $closed  = false;
         while (@$xml->read()) {
             // The check above reads only the start; a DOCTYPE further in is caught here.
             if ($xml->nodeType === XMLReader::DOC_TYPE) {
@@ -201,13 +208,16 @@ final class FeedReader
 
                 return array('records' => array(), 'error' => self::ENTITY_REFUSED);
             }
-            $isXml = $isXml || $xml->nodeType === XMLReader::ELEMENT;
+            $isXml  = $isXml || $xml->nodeType === XMLReader::ELEMENT;
+            $closed = $closed || self::closesRoot($xml);
             if ($xml->nodeType !== XMLReader::ELEMENT || $xml->localName !== 'item') {
                 continue;
             }
-            // Asked before the item is parsed, which would clear the reader's own errors.
+            $outer = $xml->readOuterXml();
+            // Asked before the item is parsed, so the reader's errors stay apart from the item's.
             $broken = $broken || self::brokenXml();
-            $item   = @simplexml_load_string($xml->readOuterXml(), 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOCDATA);
+            $item   = @simplexml_load_string($outer, 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOCDATA);
+            libxml_clear_errors();
             // An item that gives no id stays as an empty record, to be reported.
             $records[] = ($item === false ? null : self::rssItem($item)) ?? array();
             if (count($records) > self::MAX_RECORDS) {
@@ -221,7 +231,8 @@ final class FeedReader
             return array('records' => array(), 'error' => 'The feed is not XML.');
         }
         // A broken feed must not pass as a short one: the listings it lost would be deactivated.
-        if ($broken) {
+        // Past the record limit the reading stops on purpose, and the feed is refused for its size.
+        if (count($records) <= self::MAX_RECORDS && ($broken || !$closed)) {
             return array('records' => array(), 'error' => self::BROKEN_XML);
         }
         if ($records === array()) {
@@ -231,11 +242,24 @@ final class FeedReader
         return array('records' => $records, 'error' => null);
     }
 
-    /** Whether libxml has met an error it cannot read past, as at the end of a cut file. */
+    /**
+     * Whether the reader stands where the root element ends. libxml can stop early with only a
+     * minor error, so this is what shows a feed was read to its end.
+     */
+    public static function closesRoot(XMLReader $xml): bool
+    {
+        return $xml->depth === 0 && ($xml->nodeType === XMLReader::END_ELEMENT
+            || ($xml->nodeType === XMLReader::ELEMENT && $xml->isEmptyElement));
+    }
+
+    /**
+     * Whether libxml has met a parse error, whatever its level. An undeclared namespace prefix
+     * (codes 200 to 299) loses nothing, so it does not count.
+     */
     public static function brokenXml(): bool
     {
         foreach (libxml_get_errors() as $error) {
-            if ($error->level === LIBXML_ERR_FATAL) {
+            if ($error->level >= LIBXML_ERR_ERROR && ($error->code < 200 || $error->code > 299)) {
                 return true;
             }
         }

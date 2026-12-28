@@ -205,6 +205,17 @@ final class MemoryStore implements \mindstellar\listingimport\Import\Store
         }
     }
 
+    public function logged(int $runId, string $message): bool
+    {
+        foreach ($this->logs as [$run, , , $line]) {
+            if ($run === $runId && $line === $message) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function hasUnidentified(int $runId): bool
     {
         foreach ($this->logs as [$run, $externalId, $level]) {

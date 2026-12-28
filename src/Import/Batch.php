@@ -30,6 +30,9 @@ final class Batch
     /** A job's payload is stored in a 64 KB column; a record must leave room for the rest. */
     public const MAX_RECORD_BYTES = 60000;
 
+    /** The log line that keeps a run from deactivating anything. */
+    public const CUT_ROW = 'The last row may be cut off, so no listing is deactivated.';
+
     private Importer $importer;
 
     private Store $store;
@@ -65,11 +68,17 @@ final class Batch
      * @param string                         $trigger push, cli or cron
      * @param bool                           $dryRun
      *
+     * @param bool                           $partial the feed may not have been read to its end
+     *
      * @return int the run's id
      */
-    public function queue(Source $source, array $records, string $trigger, bool $dryRun = false): int
+    public function queue(Source $source, array $records, string $trigger, bool $dryRun = false, bool $partial = false): int
     {
         $runId = $this->store->startRun($source->id, $trigger, $dryRun, count($records));
+        // Logged before any job is queued, so whichever one finishes the run finds it.
+        if ($partial) {
+            $this->store->log($runId, $source->id, '', 'warning', self::CUT_ROW);
+        }
         foreach ($records as $record) {
             $record = is_array($record) ? $record : array();
             if (strlen((string)json_encode($record)) > self::MAX_RECORD_BYTES) {
@@ -184,6 +193,9 @@ final class Batch
         if ((int)$run['i_failed'] * 2 > (int)$run['i_total']) {
             $this->store->log($runId, $source->id, '', 'warning', 'Most records failed, so no listing was deactivated.');
 
+            return;
+        }
+        if ($this->store->logged($runId, self::CUT_ROW)) {
             return;
         }
         // Such a record could be any of the listings not seen.

@@ -62,10 +62,26 @@ pin('NDJSON cut inside a line is refused', 'Line 2 is not a JSON record.', $read
 $head = "external_id,title,description\n";
 pin('CSV cut inside a quoted cell', FeedReader::CUT_OFF, $read($head . "A,a,\"one\"\nB,b,\"two\nlin", 'csv')['error']);
 pin('even right after its line end', FeedReader::CUT_OFF, $read($head . "A,a,x\nB,b,\"two\n", 'csv')['error']);
-pin('CSV cut before the last cells', FeedReader::CUT_OFF, $read($head . "A,a,x\nB,b", 'csv')['error']);
-pin('a whole file with no last line end reads', 2, count($read($head . "A,a,x\nB,b,\"y\"", 'csv')['records']));
+$short = $read($head . "A,a,x\nB,b", 'csv');
+pin('CSV whose last row may be cut reads, and is marked partial', array(null, 2, true), array($short['error'], count($short['records']), $short['partial'] ?? false));
+$trail = $read("external_id,title,description,\nA,a,x\nB,b,y", 'csv');
+pin('a header ending in a separator names no extra column', array(2, false), array(count($trail['records']), $trail['partial'] ?? false));
+$whole = $read($head . "A,a,x\nB,b,\"y\"", 'csv');
+pin('a whole file with no last line end reads, whole', array(2, false), array(count($whole['records']), isset($whole['partial'])));
 pin('so does a short last row that has its line end', 2, count($read($head . "A,a,x\nB,b\n", 'csv')['records']));
 pin('and a quote inside an unquoted cell', 2, count($read($head . "A,a,x\nB,12\" wheel,y\n", 'csv')['records']));
+
+harness_section('XML that libxml stops reading half way');
+
+$huge = str_repeat('x', 10500000);
+$item = static fn (string $id, string $text) => '<item><guid>' . $id . '</guid><d>' . $text . '</d></item>';
+foreach (array('a text node' => $huge, 'CDATA' => '<![CDATA[' . $huge . ']]>') as $what => $text) {
+    $feed = '<rss><channel>' . $item('1', 'a') . $item('2', $text) . $item('3', 'c') . '</channel></rss>';
+    pin('RSS with a huge ' . $what, FeedReader::BROKEN_XML, $read($feed, 'shopclass-rss')['error']);
+    pin('XML with a huge ' . $what, FeedReader::BROKEN_XML, $read($feed, 'xml', "item = record\nguid = external_id")['error']);
+}
+pin('a huge node outside every record', FeedReader::BROKEN_XML, $read('<r><item><id>1</id></item><x>' . $huge . '</x><item><id>2</id></item></r>', 'xml', "item = record\nid = external_id")['error']);
+pin('an undeclared prefix is read to the end all the same', null, $read('<r><item><id>1</id><g:x>y</g:x></item></r>', 'xml', "item = record\nid = external_id")['error']);
 
 harness_section('a download that stops early');
 
@@ -112,6 +128,18 @@ $GLOBALS['__store']->tick++;
 $images->bodies[$source->url] = substr($rss, 0, 1500);
 $got = $pull->fetch($source);
 pin('a cut feed starts no run and deactivates nothing', array(null, array(), array()), array($got['run_id'], $jobs, $GLOBALS['__listings']->inactive));
+
+$GLOBALS['__store']->tick++;
+$source->format = 'csv';
+$images->bodies[$source->url] = "external_id,title,description,category\ng1,a,x,bikes\ng2,b";
+$got = $pull->fetch($source);
+foreach ($jobs as $job) {
+    $batch->work($job);
+}
+$jobs  = array();
+$lines = array_keys(array_column($GLOBALS['__store']->logs, 3), Batch::CUT_ROW, true);
+pin('a short last row imports the rest, deactivates nothing and warns once', array(2, array(), 1), array($got['records'], $GLOBALS['__listings']->inactive, count($lines)));
+$source->format = 'shopclass-rss';
 
 // Core gives up on the second record's job: it never runs, so the run never finishes.
 $GLOBALS['__store']->tick++;

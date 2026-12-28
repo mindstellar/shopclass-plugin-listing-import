@@ -89,7 +89,7 @@ final class Pull
 
             return array('run_id' => null, 'records' => 0, 'error' => $read['error']);
         }
-        $runId = $this->batch->queue($source, $read['records'], 'pull');
+        $runId = $this->batch->queue($source, $read['records'], 'pull', false, !empty($read['partial']));
         $count = count($read['records']);
         $this->store->scheduleNext($source->id, self::next($source), 'Fetched ' . $count . ' records into run ' . $runId . '.');
 
@@ -101,7 +101,7 @@ final class Pull
      *
      * @param Source $source
      *
-     * @return array{records: array<int,array<string,mixed>>, error: ?string}
+     * @return array{records: array<int,array<string,mixed>>, error: ?string, partial?: bool}
      */
     public function read(Source $source): array
     {

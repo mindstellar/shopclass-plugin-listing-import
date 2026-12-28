@@ -12,6 +12,7 @@ XML feeds, and word of how imports went.
 
 ### Fixed
 - A feed that ends early is refused, so it no longer deactivates listings.
+- XML and RSS feeds must be read to the end; a CSV with a short last row imports without deactivating anything.
 - A refused record no longer deactivates its listing, and a record with no readable id stops all deactivation in that run.
 
 ## 0.3.3

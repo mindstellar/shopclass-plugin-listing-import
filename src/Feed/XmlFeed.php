@@ -141,10 +141,12 @@ final class XmlFeed
         $values  = array();  // field index => values
         $open    = array();  // text being collected: array(depth, field index, text)
         $size    = 0;
+        $closed  = false;
 
         while (count($records) <= FeedReader::MAX_RECORDS && @$xml->read()) {
-            $type  = $xml->nodeType;
-            $depth = $xml->depth;
+            $type   = $xml->nodeType;
+            $depth  = $xml->depth;
+            $closed = $closed || FeedReader::closesRoot($xml);
             if ($type === XMLReader::DOC_TYPE) {
                 $xml->close();
 
@@ -213,7 +215,7 @@ final class XmlFeed
         $xml->close();
 
         // A broken feed must not pass as a short one: the listings it lost would be deactivated.
-        if (FeedReader::brokenXml()) {
+        if (count($records) <= FeedReader::MAX_RECORDS && (!$closed || FeedReader::brokenXml())) {
             return self::refused(FeedReader::BROKEN_XML);
         }
         if ($records === array()) {
