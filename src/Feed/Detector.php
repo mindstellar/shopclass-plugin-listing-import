@@ -27,8 +27,8 @@ final class Detector
 
     private const EXAMPLE = 60;
 
-    /** A JSON sample is read whole, so it stays small; other flat files are cut to their start. */
-    private const JSON_BYTES = 2097152;
+    /** JSON takes up to 100 times its size in memory, so these keep a sample under 64 MB. */
+    private const JSON_BYTES = 524288;
 
     private const FLAT_BYTES = 1048576;
 
@@ -98,11 +98,12 @@ final class Detector
         if ($format === 'json') {
             return $size > self::JSON_BYTES ? null : $path;
         }
-        $head = (string)file_get_contents($path, false, null, 0, self::FLAT_BYTES);
+        $most = $format === 'ndjson' ? self::JSON_BYTES : self::FLAT_BYTES;
+        $head = (string)file_get_contents($path, false, null, 0, $most);
         if ($format === 'csv' && strcspn($head, "\r\n") > self::HEADER_BYTES) {
             return null;
         }
-        if ($size <= self::FLAT_BYTES) {
+        if ($size <= $most) {
             return $path;
         }
         $end = strrpos($head, "\n");

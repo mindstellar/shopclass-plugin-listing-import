@@ -422,14 +422,13 @@ final class MappingTable
     }
 
     /**
-     * Whether a name from the feed can stand on a mapping line: nothing that reads as markup,
-     * a new line or a second "=", written plainly or as an entity.
+     * Whether a name from the feed can stand on a mapping line: no markup, "=", line break,
+     * control character or anything written as an entity.
      */
     public static function writable(string $source): bool
     {
-        $plain = html_entity_decode($source, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-
-        return strlen($source) <= 200 && $source === trim($source) && preg_match('/[<>=\p{Cc}]/u', $plain) === 0;
+        return strlen($source) <= 200 && $source === trim($source)
+            && preg_match('/&#?\w+;|[<>=\p{Cc}\p{Zl}\p{Zp}]/u', $source) === 0;
     }
 
     /**

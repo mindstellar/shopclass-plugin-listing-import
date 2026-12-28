@@ -156,6 +156,12 @@ $GLOBALS['__jobs']            = array();
 $GLOBALS['__store']->due      = array($source);
 pin('queues one fetch job per due source', array(array(Pull::JOB, array('source_id' => 3))), ($pull->schedule() === 1) ? $GLOBALS['__jobs'] : null);
 
+define('DEMO', true);
+$GLOBALS['__jobs'] = array();
+pin('a demo site schedules no fetch', array(0, array()), array($pull->schedule(), $GLOBALS['__jobs']));
+$images->bodies[$source->url] = feedOf(array('Z'));
+pin('and a fetch queued before does nothing', array(null, 0), array($pull->fetch($source)['run_id'], count($GLOBALS['__jobs'])));
+
 array_map('unlink', glob($dir . '*'));
 @rmdir($dir);
 

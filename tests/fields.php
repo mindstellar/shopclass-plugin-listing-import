@@ -76,8 +76,23 @@ function osc_add_flash_info_message($message, $section = '')
 {
     $GLOBALS['__flash'][] = 'info: ' . $message;
 }
+function osc_is_moderator()
+{
+    return false;
+}
+function osc_route_admin_url($route, $args = array())
+{
+    return $route;
+}
+function osc_redirect_to($url)
+{
+    $GLOBALS['__redirect'] = $url;
+}
 function osc_csrf_check()
 {
+    if (!empty($GLOBALS['__token'])) {
+        return;
+    }
     throw new \RuntimeException('token refused');
 }
 
@@ -185,8 +200,8 @@ try {
 pin('a post with no token is refused before anything is read', array('token refused', array()), array($said, $GLOBALS['__flash']));
 
 $evil = '"\'&><';
-$odd  = 'a"\'&amp;b';
-$feed = "Ref,Headline,Details,\"" . str_replace('"', '""', $odd) . "\"\nC1,<img src=x onerror=1>,Good,\"' onmouseover='x\"\n";
+$odd  = 'a"\'&b';
+$feed = "Ref,Headline,Details,\"" . str_replace('"', '""', $odd) . "\"\nC1,<img src=x onerror=1>,Good,\"' onmouseover='x &amp;\"\n";
 $images = new FakeImages();
 $images->bodies['https://a.example/f.csv'] = $feed;
 Params::$request = array('s_url' => 'https://a.example/f.csv', 's_format' => 'json', 's_mapping' => 'Keep = fields.keep');
@@ -195,7 +210,7 @@ pin('reading sets the format and writes the guesses', array('csv', "Keep = field
 ob_start();
 FieldPanel::render(array('values' => array('s_mapping' => Params::$request['s_mapping'])));
 $html = (string)ob_get_clean();
-check('hostile names and values are escaped', str_contains($html, 'a&quot;&#039;&amp;amp;b') && !str_contains($html, '<img src=x') && !str_contains($html, "' onmouseover='"));
+check('hostile names and values are escaped', str_contains($html, 'a&quot;&#039;&amp;b') && str_contains($html, '&amp;amp;') && !str_contains($html, '<img src=x') && !str_contains($html, "' onmouseover='"));
 $dom = new DOMDocument();
 @$dom->loadHTML($html);
 $xpath  = new DOMXPath($dom);
@@ -231,7 +246,7 @@ check('and the table comes back with the entries', str_contains((string)ob_get_c
 Params::$request = array('s_format' => 'csv', 's_mapping' => "Keep = fields.keep\nRef = external_id\nHeadline = title\nDetails = description") + $post(array('title' => $odd));
 FieldPanel::applyChoices();
 $row = FeedReader::read($file($feed), 'csv', Params::$request['s_mapping'])['records'][0];
-pin('a chosen name, however odd, reads that column', "' onmouseover='x", $row['title']);
+pin('a chosen name, however odd, reads that column', "' onmouseover='x &amp;", $row['title']);
 Params::$request = array('s_format' => 'csv', 's_mapping' => '', 'li_sample' => '../../etc/passwd', 'li_keep' => '1', 's_url' => '');
 $GLOBALS['__flash'] = array();
 file_put_contents($dir . 'uploads/temp/import_sample_other', $feed);
@@ -321,6 +336,9 @@ pin('nor guessed', array(), MappingTable::guess($bad));
 pin('nor written when posted', 'a = title', MappingTable::merge('a = title', 'a = title', 'csv', array('title' => $bad[1]), array('title' => 'a'), array()));
 $found = Detector::detect($file('{"<b>":1,"ok":2}'), 'json');
 pin('a JSON key too', array('ok'), array_column($found['paths'], 'path'));
+$entities = array('evil&#13;zz', 'a&amp;#10;contact&amp;#61;owner&amp;#10;x', 'b&#x3d;c', "d\u{2028}e", "f\rg");
+pin('nor entities, however nested, nor line breaks', array(), array_values(array_filter($entities, array(MappingTable::class, 'writable'))));
+pin('a plain "&" still works', array('Bed & Bath', 'M&S'), array_values(array_filter(array('Bed & Bath', 'M&S'), array(MappingTable::class, 'writable'))));
 $GLOBALS['__flash'] = array();
 \mindstellar\listingimport\Admin\Guard::error('Not a path: <script>x</script>');
 pin('an error message is escaped', array('error: Not a path: &lt;script&gt;x&lt;/script&gt;'), $GLOBALS['__flash']);
@@ -340,6 +358,11 @@ $found = Detector::detect($file($long), 'csv');
 pin('a long CSV is read from its start', array(null, array('id', 'title')), array($found['error'], array_column($found['paths'], 'path')));
 check('and the cut copy goes', !is_file($dir . 'feed.start'));
 
+$big = '[' . str_repeat('{"a":1},', 100000) . '{"a":1}]';
+pin('JSON over half a megabyte is refused', Detector::TOO_LARGE, Detector::detect($file($big), 'json')['error']);
+$lines = str_repeat('{"a":"' . str_repeat('x', 1000) . '"}' . "\n", 600) . '{"late":1}' . "\n";
+pin('NDJSON is read no further than that', array('a'), array_column(Detector::detect($file($lines), 'ndjson')['paths'], 'path'));
+
 harness_section('samples');
 
 $samples = static fn () => count(glob($dir . 'uploads/temp/import_sample_[0-9a-f]*') ?: array());
@@ -358,6 +381,16 @@ pin('and a save deletes it', 0, $samples());
 define('DEMO', true);
 $read($csv, 'csv', '');
 pin('a demo site fetches nothing', array(0, array('warning: This action cannot be done because it is a demo site')), array($samples(), $GLOBALS['__flash']));
+$GLOBALS['__token'] = true;
+$GLOBALS['__flash'] = array();
+Params::$request    = array('route' => Sources::EDIT_ROUTE, 'li_do' => 'save', 's_url' => 'https://a.example/f');
+try {
+    Sources::handlePost();
+    $said = $GLOBALS['__redirect'] ?? null;
+} catch (\Throwable $e) {
+    $said = $e->getMessage();
+}
+pin('and saves no source', array(Sources::ROUTE, 1), array($said, count($GLOBALS['__flash'])));
 
 array_map('unlink', glob($dir . 'uploads/temp/*') ?: array());
 array_map('unlink', glob($dir . 'feed') ?: array());

@@ -76,6 +76,10 @@ final class Sources
         }
         switch (Params::getParamString('li_do')) {
             case 'save':
+                // A saved feed address is fetched every hour.
+                if (Guard::demo()) {
+                    break;
+                }
                 self::save($id);
 
                 return;

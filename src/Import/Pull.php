@@ -62,6 +62,10 @@ final class Pull
     public function schedule(): int
     {
         $queued = 0;
+        // A demo site fetches nothing.
+        if (defined('DEMO')) {
+            return $queued;
+        }
         foreach ($this->store->dueSources(date('Y-m-d H:i:s')) as $source) {
             ($this->enqueue)(self::JOB, array('source_id' => $source->id));
             $this->store->scheduleNext($source->id, self::next($source), 'Fetch queued.');
@@ -80,6 +84,10 @@ final class Pull
      */
     public function fetch(Source $source): array
     {
+        // A job queued before the site became a demo.
+        if (defined('DEMO')) {
+            return array('run_id' => null, 'records' => 0, 'error' => null);
+        }
         $read = $this->read($source);
         if ($read['error'] !== null) {
             $this->store->scheduleNext($source->id, self::next($source), 'Not fetched: ' . $read['error']);
