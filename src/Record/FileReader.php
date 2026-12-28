@@ -39,7 +39,8 @@ final class FileReader
                 return array('records' => array(), 'error' => 'The file holds several lists; it must hold one list of records.');
             }
             if ($records !== array() && Validator::isList($records)) {
-                return array('records' => array_values(array_filter($records, 'is_array')), 'error' => null);
+                // An entry that is no record stays as an empty one, to be reported.
+                return array('records' => array_map(static fn ($r) => is_array($r) ? $r : array(), array_values($records)), 'error' => null);
             }
             if ($records !== array() && isset($records['external_id'])) {
                 return array('records' => array($records), 'error' => null);

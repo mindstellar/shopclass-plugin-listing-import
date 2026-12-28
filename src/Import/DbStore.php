@@ -196,6 +196,14 @@ final class DbStore implements Store
         return $errors;
     }
 
+    public function hasUnidentified(int $runId): bool
+    {
+        return osc_db_scalar(
+            'SELECT 1 FROM ' . $this->t('log') . " WHERE fk_i_run_id = ? AND e_level = 'error' AND s_external_id = '' LIMIT 1",
+            array($runId)
+        ) !== null;
+    }
+
     public function closeIfDone(int $runId): bool
     {
         return osc_db_execute(

@@ -208,13 +208,8 @@ final class FeedReader
             // Asked before the item is parsed, which would clear the reader's own errors.
             $broken = $broken || self::brokenXml();
             $item   = @simplexml_load_string($xml->readOuterXml(), 'SimpleXMLElement', LIBXML_NONET | LIBXML_NOCDATA);
-            if ($item === false) {
-                continue;
-            }
-            $record = self::rssItem($item);
-            if ($record !== null) {
-                $records[] = $record;
-            }
+            // An item that gives no id stays as an empty record, to be reported.
+            $records[] = ($item === false ? null : self::rssItem($item)) ?? array();
             if (count($records) > self::MAX_RECORDS) {
                 break;
             }

@@ -73,7 +73,11 @@ final class Batch
         foreach ($records as $record) {
             $record = is_array($record) ? $record : array();
             if (strlen((string)json_encode($record)) > self::MAX_RECORD_BYTES) {
-                $this->store->log($runId, $source->id, (string)($record['external_id'] ?? ''), 'error', 'Not imported.', array(
+                $externalId = Importer::externalId($record);
+                if ($externalId !== '' && !$dryRun) {
+                    $this->store->seen($source->id, $externalId);
+                }
+                $this->store->log($runId, $source->id, $externalId, 'error', 'Not imported.', array(
                     'errors' => array('record' => 'Larger than ' . self::MAX_RECORD_BYTES . ' bytes; send it on its own.'),
                 ));
                 $this->store->addCounts($runId, array(Importer::FAILED => 1));
@@ -104,7 +108,12 @@ final class Batch
         $source = $this->store->source((int)($payload['source_id'] ?? 0));
         $record = is_array($payload['record'] ?? null) ? $payload['record'] : array();
         if ($source === null) {
-            $this->store->log($runId, (int)($payload['source_id'] ?? 0), (string)($record['external_id'] ?? ''), 'error', 'The source is missing or switched off.');
+            // Still in the feed: the source may be back on before the run ends.
+            $externalId = Importer::externalId($record);
+            if ($externalId !== '' && empty($payload['dry_run'])) {
+                $this->store->seen((int)($payload['source_id'] ?? 0), $externalId);
+            }
+            $this->store->log($runId, (int)($payload['source_id'] ?? 0), $externalId, 'error', 'The source is missing or switched off.');
             $this->store->addCounts($runId, array(Importer::FAILED => 1));
         } else {
             $result = $this->importer->import($source, $record, $runId, !empty($payload['dry_run']));
@@ -174,6 +183,12 @@ final class Batch
         // A feed where most records failed is more likely broken than emptied.
         if ((int)$run['i_failed'] * 2 > (int)$run['i_total']) {
             $this->store->log($runId, $source->id, '', 'warning', 'Most records failed, so no listing was deactivated.');
+
+            return;
+        }
+        // Such a record could be any of the listings not seen.
+        if ($this->store->hasUnidentified($runId)) {
+            $this->store->log($runId, $source->id, '', 'warning', 'A record had no readable external_id, so no listing was deactivated.');
 
             return;
         }

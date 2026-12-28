@@ -200,7 +200,20 @@ final class MemoryStore implements \mindstellar\listingimport\Import\Store
 
     public function seen(int $sourceId, string $externalId): void
     {
-        $this->map[$sourceId . '|' . $externalId]['seen_at'] = $this->tick;
+        if (isset($this->map[$sourceId . '|' . $externalId])) {
+            $this->map[$sourceId . '|' . $externalId]['seen_at'] = $this->tick;
+        }
+    }
+
+    public function hasUnidentified(int $runId): bool
+    {
+        foreach ($this->logs as [$run, $externalId, $level]) {
+            if ($run === $runId && $level === 'error' && $externalId === '') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function startRun(int $sourceId, string $trigger, bool $dryRun, int $total = 1): int

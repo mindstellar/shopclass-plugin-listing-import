@@ -76,7 +76,12 @@ final class Importer
      */
     public function import(Source $source, array $record, int $runId, bool $dryRun = false): array
     {
-        $externalId = (string)($record['external_id'] ?? '');
+        $externalId = self::externalId($record);
+        // Marked before anything can refuse the record or throw: it is still in the feed, so
+        // its listing must not be retired.
+        if ($externalId !== '' && !$dryRun) {
+            $this->store->seen($source->id, $externalId);
+        }
         $check      = Validator::check($record);
         $warnings   = $check['warnings'];
         if ($check['errors'] !== array()) {
@@ -98,10 +103,6 @@ final class Importer
 
         // Its listing was deleted and the record has not changed since: leave it deleted.
         if ($itemId === null && $mapped !== null && $mapped['s_hash'] === $hash) {
-            if (!$dryRun) {
-                $this->store->seen($source->id, $externalId);
-            }
-
             return $this->done(self::UNCHANGED, null, $externalId, $warnings) + ($dryRun ? array('fields' => $resolved['fields']) : array());
         }
 
@@ -223,6 +224,19 @@ final class Importer
     }
 
     /**
+     * The record's id as it is matched and stored, or '' when it has none that can be.
+     *
+     * @param array<string,mixed> $record
+     */
+    public static function externalId(array $record): string
+    {
+        $id = $record['external_id'] ?? '';
+        $id = is_string($id) || is_int($id) ? (string)$id : '';
+
+        return strlen($id) > 191 ? '' : $id;
+    }
+
+    /**
      * The content hash that decides whether a record changed. Key order does not matter.
      *
      * @param array<string,mixed> $record
@@ -266,10 +280,6 @@ final class Importer
     {
         if ($dryRun) {
             return array('status' => self::FAILED, 'item_id' => null, 'external_id' => $externalId, 'errors' => $errors, 'warnings' => $warnings);
-        }
-        // Still in the feed, even if not importable now: its listing must not be retired for it.
-        if ($externalId !== '' && $this->store->mapped($source->id, $externalId) !== null) {
-            $this->store->seen($source->id, $externalId);
         }
         $this->store->log($runId, $source->id, $externalId, 'error', 'Not imported.', array('errors' => $errors));
 
