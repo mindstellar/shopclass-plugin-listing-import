@@ -87,7 +87,6 @@ osc_admin_disclosure_open(__('A record with every field', 'listing-import'));
   "images": ["https://cdn.example.com/bike-1.jpg", "https://cdn.example.com/bike-2.jpg"],
   "fields": {"colour": "Blue", "frame-size": 56},
   "expires_at": "2026-12-31T23:59:59Z",
-  "published_at": "2026-09-01T10:00:00Z",
   "source_url": "https://shop.example.com/bikes/a-1001"
 }
 JSON

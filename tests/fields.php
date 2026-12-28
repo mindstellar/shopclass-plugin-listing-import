@@ -296,12 +296,13 @@ check('an id name the feed lacks is kept', str_contains($said['s_mapping'], 'num
 check('with a warning', preg_grep('/^warning: .*number/', $GLOBALS['__flash']) !== array());
 $said = $read($x, 'xml', "offer = record\nnumber = external_id");
 pin('a record element the sample lacks leaves the text alone', "offer = record\nnumber = external_id", $said['s_mapping']);
-$rss  = '<rss version="2.0"><channel><item><title>A</title><guid>1</guid><pubDate>Mon, 28 Dec 2026 10:00:00 +0000</pubDate></item></channel></rss>';
+$rss  = '<rss version="2.0"><channel><item><title>A</title><guid>1</guid><pubDate>Mon, 28 Dec 2026 10:00:00 +0000</pubDate><expires>Mon, 28 Dec 2026 10:00:00 +0000</expires></item></channel></rss>';
 $said = $read($rss, 'shopclass-rss', '');
 pin('a Shopclass RSS source stays one', array('shopclass-rss', ''), array($said['s_format'], $said['s_mapping']));
 $said = $read(str_replace('Mon, 28 Dec 2026 10:00:00 +0000', '28/12/2026', $rss), 'xml', '');
-check('a date the check refuses is not guessed', !str_contains($said['s_mapping'], 'published_at') && str_contains($said['s_mapping'], 'guid = external_id'));
-check('a date it takes is', str_contains($read(str_replace('Mon, 28 Dec 2026 10:00:00 +0000', '2026-12-28', $rss), 'xml', '')['s_mapping'], 'pubDate = published_at'));
+check('a date the check refuses is not guessed', !str_contains($said['s_mapping'], 'expires_at') && str_contains($said['s_mapping'], 'guid = external_id'));
+check('a date it takes is', str_contains($read(str_replace('Mon, 28 Dec 2026 10:00:00 +0000', '2026-12-28', $rss), 'xml', '')['s_mapping'], 'expires = expires_at'));
+check('a published date is not offered, as nothing uses it', !isset(MappingTable::fields()['published_at']) && !str_contains($said['s_mapping'], 'pubDate'));
 
 harness_section('one name, two fields');
 

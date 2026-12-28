@@ -240,8 +240,8 @@ final class FieldPanel
             echo '<th scope="col">' . self::esc($label) . '</th>';
         }
         echo '</tr></thead><tbody>';
-        // The page comes back at the table, not at the top.
-        $focus = ' autofocus';
+        // The page comes back at the table, clear of the sticky save bar.
+        $focus = ' style="scroll-margin-block:5rem 8rem" autofocus';
         foreach (MappingTable::fields() as $field => $about) {
             $id       = 'li_map_' . str_replace('.', '_', $field);
             $selected = $current[$field];

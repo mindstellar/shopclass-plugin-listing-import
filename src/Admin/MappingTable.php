@@ -49,7 +49,6 @@ final class MappingTable
         'contact.phone'      => array('contactphone', 'sellerphone', 'phone', 'telephone', 'tel', 'mobile'),
         'images'             => array('images', 'image', 'photos', 'photo', 'imageurl', 'imagelink', 'additionalimagelink', 'pictures', 'picture', 'img', 'enclosure'),
         'source_url'         => array('sourceurl', 'url', 'link', 'permalink', 'producturl'),
-        'published_at'       => array('publishedat', 'published', 'pubdate', 'datecreated', 'createdat', 'date'),
         'expires_at'         => array('expiresat', 'expires', 'expiry', 'expirydate', 'expirationdate', 'validuntil'),
     );
 
@@ -83,7 +82,6 @@ final class MappingTable
             'contact.phone'      => __('Contact phone', 'listing-import'),
             'images'             => __('Photos', 'listing-import'),
             'source_url'         => __('Link to the listing', 'listing-import'),
-            'published_at'       => __('Date published', 'listing-import'),
             'expires_at'         => __('Date it expires', 'listing-import'),
         );
         $fields = array();

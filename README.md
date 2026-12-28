@@ -148,7 +148,8 @@ Other fields, all optional:
   The first 10 are fetched; the rest come back as a warning.
 - `fields`: custom field slug → value.
 - `title` and `description` may be per language: `{"en_US": "Bike", "de_DE": "Fahrrad"}`.
-- `expires_at`, `published_at`: dates. `source_url`: the listing on your side.
+- `expires_at`: a date. `source_url`: the listing on your side.
+- `published_at`: a date. It is checked but not used: a listing gets the date of its import.
 
 A field the plugin does not know comes back as a warning. The record is still imported.
 
