@@ -22,6 +22,11 @@ final class Notifier
     /** A source that keeps failing mails once in this many seconds. */
     private const QUIET = 86400;
 
+    /** Failed records a mail names, and the most one of their lines holds. */
+    public const MAIL_ERRORS = 3;
+
+    private const LINE = 200;
+
     /** @var callable(string, array<int,string>): mixed */
     private $mail;
 
@@ -66,8 +71,9 @@ final class Notifier
     /**
      * @param Source              $source
      * @param array<string,mixed> $run a finished run row
+     * @param array<int,array{external_id: string, errors: array<string,string>}> $errors its first failed records
      */
-    public function runFinished(Source $source, array $run): void
+    public function runFinished(Source $source, array $run, array $errors = array()): void
     {
         if ((int)$run['b_dry_run'] === 1) {
             return;
@@ -95,7 +101,7 @@ final class Notifier
                 (int)$run['pk_i_id'],
                 $counts['failed'],
                 $total
-            ));
+            ), self::errorLines($errors));
         }
     }
 
@@ -123,9 +129,30 @@ final class Notifier
         ($this->set)('mail_sent_' . $sourceId, null);
     }
 
-    private function alert(Source $source, string $what): void
+    /**
+     * @param array<int,array{external_id: string, errors: array<string,string>}> $errors
+     *
+     * @return array<int,string> one plain line per record
+     */
+    private static function errorLines(array $errors): array
     {
-        $this->safely(function () use ($source, $what) {
+        $lines = array();
+        foreach (array_slice($errors, 0, self::MAIL_ERRORS) as $error) {
+            $why = array();
+            foreach ($error['errors'] as $field => $message) {
+                $why[] = $field . ': ' . (is_string($message) ? $message : '');
+            }
+            $line    = ($error['external_id'] === '' ? '?' : $error['external_id']) . ' - ' . implode('; ', $why);
+            $lines[] = mb_substr(trim((string)preg_replace('/(<[^>]*>|\s)+/', ' ', $line)), 0, self::LINE);
+        }
+
+        return $lines;
+    }
+
+    /** @param array<int,string> $details */
+    private function alert(Source $source, string $what, array $details = array()): void
+    {
+        $this->safely(function () use ($source, $what, $details) {
             $now = ($this->clock)();
             if (!$this->mails($source->id) || $now - (int)($this->get)('mail_sent_' . $source->id) < self::QUIET) {
                 return;
@@ -134,7 +161,7 @@ final class Notifier
             ($this->set)('mail_sent_' . $source->id, (string)$now);
             ($this->mail)(
                 sprintf(__('Listing import failed: %s', 'listing-import'), $source->name),
-                array($what, __('See Plugins > Listing import > Sources. No more mail about this source for a day.', 'listing-import'))
+                array_merge(array($what), $details, array(__('See Plugins > Listing import > Sources. No more mail about this source for a day.', 'listing-import')))
             );
         });
     }

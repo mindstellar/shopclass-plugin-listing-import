@@ -177,7 +177,7 @@ final class Batch
         $this->retireUnseen($runId, $source);
         $run = $this->notifier === null ? null : $this->store->run($runId);
         if ($run !== null) {
-            $this->notifier->runFinished($source, $run);
+            $this->notifier->runFinished($source, $run, $this->store->runErrors($runId, Notifier::MAIL_ERRORS));
         }
     }
 

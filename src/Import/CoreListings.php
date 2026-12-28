@@ -13,6 +13,7 @@ namespace mindstellar\listingimport\Import;
 
 use ItemActions;
 use mindstellar\billing\EntitlementStore;
+use mindstellar\listing\ListingValidator;
 use mindstellar\storage\UploadMimes;
 use Params;
 
@@ -92,6 +93,17 @@ final class CoreListings implements Listings
     public function canPublish(int $ownerId): bool
     {
         return !osc_billing_enabled() || $ownerId <= 0 || EntitlementStore::canPublish($ownerId);
+    }
+
+    public function photosMissing(int $itemId): ?string
+    {
+        // Only a core with a photo minimum has one to miss.
+        if (!function_exists('osc_item_photos_min') || !method_exists(ListingValidator::class, 'tooFewPhotos')) {
+            return null;
+        }
+        $problems = ListingValidator::tooFewPhotos(array('idItem' => $itemId), osc_item_photos_min());
+
+        return $problems === array() ? null : (string)$problems[0]['message'];
     }
 
     public function refuseImage(string $path): ?string

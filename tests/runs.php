@@ -101,6 +101,22 @@ $batch->runNow($source, array($good('D'), $bad), 'push');
 pin('half failing is not a failed run', array(), $mails);
 $batch->runNow($source, array($bad), 'push');
 pin('a failed run mails', 'Listing import failed: Partner', $mails[0][0] ?? null);
+check('and names the failed records', in_array('bad - title: Required.; description: Required.', $mails[0][1], true), json_encode($mails[0][1] ?? null));
+$many = array_fill(0, 9, array('external_id' => 'X', 'errors' => array('listing' => "<b>No</b>\n" . str_repeat('y', 500))));
+$before = count($mails);
+$lines = new Notifier(
+    $send,
+    null,
+    static fn (string $name) => str_starts_with($name, 'mail_on_') ? '1' : '',
+    static function () {
+    },
+    static fn () => 1000000
+);
+$lines->runFinished($source, array('pk_i_id' => 9, 'b_dry_run' => 0, 's_trigger' => 'push', 'i_total' => 9, 'i_created' => 0, 'i_updated' => 0,
+    'i_unchanged' => 0, 'i_retired' => 0, 'i_failed' => 9), $many);
+$body = $mails[$before][1] ?? array();
+pin('three at most, as short plain lines', array(5, 200, false), array(count($body), mb_strlen($body[1] ?? ''), str_contains($body[1] ?? '<', '<')));
+array_pop($mails);
 $now += 3600;
 $images->bodies[$source->url] = 500;
 $pull->fetch($source);

@@ -9,6 +9,7 @@ XML feeds, and word of how imports went.
 - A source can e-mail the admin when an import fails, at most once a day.
 - Webhook event `ext.listing-import.run_finished`.
 - Dashboard panel with the last runs (Shopclass 7.3).
+- The failure mail names the first failed records, and a preview shows a missing required photo.
 
 ### Fixed
 - A feed that ends early is refused, so it no longer deactivates listings.

@@ -70,4 +70,12 @@ interface Listings
      * whole listing over one bad photo, so each is checked first.
      */
     public function refuseImage(string $path): ?string;
+
+    /**
+     * Why a listing with no photo in its record would be refused, or null when it would not.
+     * For a dry run, which saves nothing and so hears nothing from core.
+     *
+     * @param int $itemId the listing to be updated, whose photos count; 0 for a new one
+     */
+    public function photosMissing(int $itemId): ?string;
 }

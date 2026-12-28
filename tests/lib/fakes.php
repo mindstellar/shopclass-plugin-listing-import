@@ -402,6 +402,15 @@ class MemoryListings implements \mindstellar\listingimport\Import\Listings
     /** Content the site refuses, as a stand-in for a type or size it does not take. */
     public string $refuseImageWith = 'REFUSED-IMAGE';
 
+    public int $photosMin = 0;
+
+    public function photosMissing(int $itemId): ?string
+    {
+        $held = $itemId > 0 ? count($this->items[$itemId]['photos'] ?? array()) : 0;
+
+        return $held < $this->photosMin ? 'Add at least ' . $this->photosMin . ' photo.' : null;
+    }
+
     public function refuseImage(string $path): ?string
     {
         return strpos((string)file_get_contents($path), $this->refuseImageWith) !== false ? 'This site does not accept that image type.' : null;

@@ -48,7 +48,7 @@ if ($file === null) {
         'type'  => 'file',
         'name'  => 'file',
         'label' => __('File', 'listing-import'),
-        'help'  => __('JSON, NDJSON, CSV, or RSS from another Shopclass site. Up to 20 MB and 5,000 records.', 'listing-import'),
+        'help'  => __('JSON, NDJSON, CSV, XML, or RSS from another Shopclass site. Up to 20 MB and 5,000 records.', 'listing-import'),
         'attrs' => array('accept' => '.json,.ndjson,.jsonl,.csv,.xml,.rss', 'required' => true),
     ));
     osc_admin_field(array(

@@ -124,6 +124,11 @@ final class Importer
         }
 
         if ($dryRun) {
+            $missing = empty($record['images']) ? $this->listings->photosMissing((int)$itemId) : null;
+            if ($missing !== null) {
+                return $this->fail($source, $runId, $externalId, array('images' => $missing), $warnings, true);
+            }
+
             return $this->done($itemId === null ? self::CREATED : self::UPDATED, $itemId, $externalId, $warnings) + $preview;
         }
 

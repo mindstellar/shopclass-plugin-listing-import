@@ -93,6 +93,19 @@ try {
 $listings->throws = false;
 pin('a save that throws has already marked it', array(), $store->unseen(3, (string)$store->tick));
 
+harness_section('a preview and the photo minimum');
+
+$listings->photosMin = 1;
+$store->map          = array();
+$preview = static fn (array $record) => fake_importer($images)->import($source, $record, 0, true);
+pin('a new record with no photo is shown as refused', array('failed', array('images' => 'Add at least 1 photo.')), array($preview($good('N'))['status'], $preview($good('N'))['errors']));
+pin('one with a photo is not judged before downloading', 'created', $preview($good('N') + array('images' => array('https://a.example/1.jpg')))['status']);
+$id = $listings->create(array('title' => array('en_US' => 'x')), array());
+$listings->items[$id]['photos'] = array('jpg');
+$store->map(3, 'H', $id, 'old');
+pin('a listing that holds its photos may be updated without', 'updated', $preview($good('H'))['status']);
+$listings->photosMin = 0;
+
 harness_section('a record with no readable id');
 
 foreach (array(

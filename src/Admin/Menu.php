@@ -50,7 +50,7 @@ final class Menu
 
         osc_admin_plugin_page(Sources::ROUTE, array(
             'title'   => __('Import sources', 'listing-import'),
-            'help'    => self::help(__('A push source takes listings a partner sends with an API key. A pull source fetches a JSON, CSV or RSS feed on a schedule. Imported listings follow the site\'s own rules.', 'listing-import')),
+            'help'    => self::help(__('A push source takes listings a partner sends with an API key. A pull source fetches a JSON, CSV, XML or RSS feed on a schedule. Imported listings follow the site\'s own rules.', 'listing-import')),
             'actions' => array(
                 array('icon' => 'bi-plus-circle-fill', 'url' => osc_route_admin_url(Sources::EDIT_ROUTE), 'title' => __('Add source', 'listing-import')),
                 array('icon' => 'bi-upload', 'url' => osc_route_admin_url(Upload::ROUTE), 'title' => __('Import a file', 'listing-import')),
