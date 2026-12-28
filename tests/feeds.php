@@ -33,10 +33,14 @@ function feed(string $name, string $text): string
 harness_section('field names');
 
 $map = new Mapping("Headline = title\nTown = location.city\n  Cost = price.amount \nnot a line\n");
+$got = $map->apply(array('Headline' => 'Bike', 'town' => 'Munich', 'Cost' => '10', 'price.currency' => 'EUR', 'colour' => 'red', 'empty' => ''));
+// Key order means nothing to a record.
+ksort($got);
+ksort($got['price']);
 pin(
     'their names become ours, dotted names nest, unknown names stay',
-    array('title' => 'Bike', 'location' => array('city' => 'Munich'), 'price' => array('amount' => '10', 'currency' => 'EUR'), 'colour' => 'red'),
-    $map->apply(array('Headline' => 'Bike', 'town' => 'Munich', 'Cost' => '10', 'price.currency' => 'EUR', 'colour' => 'red', 'empty' => ''))
+    array('colour' => 'red', 'location' => array('city' => 'Munich'), 'price' => array('amount' => '10', 'currency' => 'EUR'), 'title' => 'Bike'),
+    $got
 );
 pin('several image addresses in one field become a list', array('images' => array('https://a.example/1.jpg', 'https://a.example/2.jpg')), $map->apply(array('images' => 'https://a.example/1.jpg | https://a.example/2.jpg')));
 

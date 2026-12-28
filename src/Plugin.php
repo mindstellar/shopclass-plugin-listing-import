@@ -120,7 +120,7 @@ final class Plugin
     public static function pull(): Pull
     {
         return new Pull(
-            new Fetcher(new AddressGuard(), new CurlTransport(30), self::tempDir(), 20971520),
+            self::feedDownloader(),
             self::batch(),
             new DbStore(),
             null,
@@ -145,6 +145,14 @@ final class Plugin
                     : osc_set_preference($name, $value, self::PAGE);
             }
         );
+    }
+
+    /**
+     * @return Fetcher
+     */
+    public static function feedDownloader(): Fetcher
+    {
+        return new Fetcher(new AddressGuard(), new CurlTransport(30), self::tempDir(), 20971520);
     }
 
     /**

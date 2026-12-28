@@ -77,30 +77,11 @@ final class FeedReader
      */
     private static function csv(string $path, Mapping $map): array
     {
-        $handle = @fopen($path, 'rb');
-        if ($handle === false) {
-            return array('records' => array(), 'error' => 'Cannot read the feed.');
+        $opened = self::csvOpen($path);
+        if (isset($opened['error'])) {
+            return array('records' => array(), 'error' => $opened['error']);
         }
-        $first = (string)fgets($handle);
-        if (strncmp($first, "\xEF\xBB\xBF", 3) === 0) {
-            $first = substr($first, 3);
-        }
-        $counts = array();
-        foreach (array(',', ';', "\t", '|') as $separator) {
-            $counts[$separator] = substr_count($first, $separator);
-        }
-        arsort($counts);
-        $separator = (string)key($counts);
-        $header    = array_map('trim', str_getcsv(rtrim($first, "\r\n"), $separator, '"', ''));
-        // A header line may end in separators; they name no column.
-        while ($header !== array() && end($header) === '') {
-            array_pop($header);
-        }
-        if ($header === array()) {
-            fclose($handle);
-
-            return array('records' => array(), 'error' => 'The feed has no header row.');
-        }
+        [$handle, $separator, $header] = $opened['ok'];
 
         $records = array();
         $lastAt  = 0;
@@ -143,6 +124,56 @@ final class FeedReader
 
         return array('records' => $records, 'error' => $records === array() ? 'The feed holds no records.' : null)
             + ($partial ? array('partial' => true) : array());
+    }
+
+    /**
+     * The column names of a CSV feed, empty when it cannot be read.
+     *
+     * @return array<int,string>
+     */
+    public static function csvHeader(string $path): array
+    {
+        $opened = self::csvOpen($path);
+        if (isset($opened['error'])) {
+            return array();
+        }
+        fclose($opened['ok'][0]);
+
+        return array_values(array_filter($opened['ok'][2], 'strlen'));
+    }
+
+    /**
+     * @return array{ok?: array{0: resource, 1: string, 2: array<int,string>}, error?: string}
+     *         the file past its header line, the separator and the header names
+     */
+    private static function csvOpen(string $path): array
+    {
+        $handle = @fopen($path, 'rb');
+        if ($handle === false) {
+            return array('error' => 'Cannot read the feed.');
+        }
+        $first = (string)fgets($handle);
+        if (strncmp($first, "\xEF\xBB\xBF", 3) === 0) {
+            $first = substr($first, 3);
+        }
+        $counts = array();
+        foreach (array(',', ';', "\t", '|') as $separator) {
+            $counts[$separator] = substr_count($first, $separator);
+        }
+        arsort($counts);
+        $separator = (string)key($counts);
+        $header    = array_map('trim', str_getcsv(rtrim($first, "\r\n"), $separator, '"', ''));
+        // A header line may end in separators; they name no column.
+        while ($header !== array() && end($header) === '') {
+            array_pop($header);
+        }
+        if ($header === array()) {
+            fclose($handle);
+
+            return array('error' => 'The feed has no header row.');
+        }
+
+        return array('ok' => array($handle, $separator, $header));
     }
 
     /** Whether the last row stops inside a quoted cell. */

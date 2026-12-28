@@ -33,7 +33,7 @@ Find everything under Plugins → Listing import: *Sources*, *Import a file*, *S
 
 1. Open Plugins → Listing import → Sources and press *Add source*.
 2. Give the feed address, its format and how often to fetch it. Formats: JSON, NDJSON, CSV, XML, or another Shopclass site's RSS. Limit: 5,000 records and 20 MB.
-3. If the feed names fields differently, map them one per line:
+3. Press *Read the feed*. It lists the feed's own field names beside ours, with an example of each; check the guesses. You can read a sample file instead of the address. *Edit as text* shows the same choices as lines, one per field:
 
 ```
 id = external_id
@@ -44,7 +44,7 @@ Cost = price.amount
 
 4. Press *Preview* to see what a fetch would import. Nothing changes. Press *Fetch now* to queue a fetch at once.
 
-**XML feeds.** Name the element that holds one record, then a path for each field inside it:
+**XML feeds.** *Read the feed* proposes the element that holds one record; you can pick another. As text, name the element that holds one record, then a path for each field inside it:
 
 ```
 shop/product = record

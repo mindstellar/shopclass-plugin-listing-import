@@ -14,6 +14,7 @@ namespace mindstellar\listingimport\Admin;
 use mindstellar\listingimport\Import\DbStore;
 use mindstellar\listingimport\Import\Pull;
 use mindstellar\listingimport\Plugin;
+use mindstellar\settings\SettingsPageRegistry;
 use Params;
 
 /**
@@ -66,6 +67,13 @@ final class Sources
         Guard::post(__('Only an administrator can manage import sources.', 'listing-import'));
 
         $id = Params::getParamInt('id') ?: null;
+        if ($route === self::EDIT_ROUTE && Params::getParamString('li_read') !== '') {
+            FieldPanel::read();
+            // No redirect: the editor draws what was posted, with the table.
+            self::$retry = self::posted(SourceForm::register($id));
+
+            return;
+        }
         switch (Params::getParamString('li_do')) {
             case 'save':
                 self::save($id);
@@ -109,8 +117,18 @@ final class Sources
      */
     private static function save(?int $id): void
     {
-        $result = osc_settings_save(SourceForm::register($id), $id);
+        $page    = SourceForm::register($id);
+        $missing = FieldPanel::applyChoices();
+        if ($missing !== array() && Params::getParamString('e_kind') === 'pull') {
+            osc_add_flash_error_message(sprintf(__('Not saved. Choose what these come from in the feed: %s', 'listing-import'), implode(', ', $missing)), 'admin');
+            self::$retry = self::posted($page);
+            FieldPanel::restore();
+
+            return;
+        }
+        $result = osc_settings_save($page, $id);
         if ($result['errors'] !== array()) {
+            FieldPanel::restore();
             foreach ($result['errors'] as $error) {
                 osc_add_flash_error_message($error, 'admin');
             }
@@ -122,6 +140,23 @@ final class Sources
         Plugin::notifier()->setMail((int)($result['id'] ?? $id), !empty($result['values']['b_mail_on_fail']));
         osc_add_flash_ok_message(__('The source is saved.', 'listing-import'), 'admin');
         osc_redirect_to(osc_route_admin_url(self::ROUTE));
+    }
+
+    /**
+     * The posted values as core reads them for a save, to draw the form again.
+     *
+     * @return array<string,mixed>
+     */
+    private static function posted(string $page): array
+    {
+        $values = array();
+        foreach (SettingsPageRegistry::getInstance()->fields($page) as $name => $field) {
+            if ($field['type'] !== 'custom') {
+                $values[$name] = osc_settings_sanitize($field);
+            }
+        }
+
+        return $values;
     }
 
     /**

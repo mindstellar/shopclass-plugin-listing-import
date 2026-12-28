@@ -55,6 +55,10 @@ final class SourceForm
             ->onValidate(static fn (array $values) => self::refuse($values))
 
             ->group(__('Source', 'listing-import'))
+            // First in the form, so Enter saves rather than pressing "Read the feed".
+            ->field(array('type' => 'custom', 'name' => 'li_enter', 'label' => '', 'row' => false, 'render' => static function (): void {
+                echo '<button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">' . osc_esc_html(__('Save changes', 'listing-import')) . '</button>';
+            }))
             ->text('s_name', __('Name', 'listing-import'), __('For you only, e.g. the partner\'s name.', 'listing-import'))
                 ->required()
                 ->set('maxlength', 100)
@@ -85,9 +89,14 @@ final class SourceForm
             ))
                 ->dependsOn('e_kind', 'pull')
                 ->default('json')
+            ->custom('li_fields', array(FieldPanel::class, 'render'), __('Fields', 'listing-import'))
+                ->dependsOn('e_kind', 'pull')
             ->textarea('s_mapping', __('Field names', 'listing-import'), __('One per line: their name = our name, e.g. "Headline = title" or "Town = location.city". For XML, name the record element and a path for each field: "shop/product = record", "@id = external_id", "details/name = title", "photos/photo/@src = images".', 'listing-import'))
                 ->dependsOn('e_kind', 'pull')
                 ->set('rows', 8)
+                ->set('maxlength', 20000)
+                // Feed names are matched letter for letter; the box is escaped wherever shown.
+                ->set('purify', false)
             ->number('i_interval_minutes', __('Fetch every (minutes)', 'listing-import'))
                 ->dependsOn('e_kind', 'pull')
                 ->default(360)

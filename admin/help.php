@@ -174,7 +174,7 @@ $table(array(__('Status', 'listing-import'), __('Code', 'listing-import'), __('W
 
 osc_admin_form_section(__('Fetch a feed', 'listing-import'), array('spaced' => true));
 ?>
-    <p><?php _e('Add a source that fetches a feed: its address, its format and how often. Formats: JSON, NDJSON, CSV, XML, or another Shopclass site\'s RSS. When the feed names its fields differently, map them one per line:', 'listing-import'); ?></p>
+    <p><?php _e('Add a source that fetches a feed: its address, its format and how often. Formats: JSON, NDJSON, CSV, XML, or another Shopclass site\'s RSS. Press Read the feed to match the feed\'s field names to ours in a table, or write them one per line:', 'listing-import'); ?></p>
     <?php $code("id = external_id\nHeadline = title\nTown = location.city\nCost = price.amount"); ?>
     <p><?php _e('For XML, name the element that holds one record, then a path for each field inside it. Use "@name" for an attribute. Every element an "images" path finds is a photo. A feed with a DOCTYPE is refused.', 'listing-import'); ?></p>
     <?php $code("shop/product = record\n@id = external_id\ndetails/name = title\ndetails/text = description\nprice/@currency = price.currency\nprice = price.amount\nphotos/photo/@src = images"); ?>

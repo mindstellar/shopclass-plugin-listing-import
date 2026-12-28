@@ -32,7 +32,11 @@ final class XmlFeed
 
     public const MAX_DEPTH = 32;
 
-    private const MAX_PATHS = 100;
+    public const MAX_PATHS = 100;
+
+    private const OUTLINE_ELEMENTS = 20000;
+
+    private const OUTLINE_PATHS = 500;
 
     private const MAX_STEPS = 16;
 
@@ -41,7 +45,7 @@ final class XmlFeed
     /** Past core's job payload limit, so a record cut here is still refused as too large. */
     private const MAX_RECORD_TEXT = 60001;
 
-    private const NAME = '/^(?:[\p{L}_][\p{L}\p{N}_.\-]*:)?[\p{L}_][\p{L}\p{N}_.\-]*$/u';
+    public const NAME = '/^(?:[\p{L}_][\p{L}\p{N}_.\-]*:)?[\p{L}_][\p{L}\p{N}_.\-]*$/u';
 
     private const OURS = '/^[\p{L}\p{N}_\-]+(?:\.[\p{L}\p{N}_\-]+){0,3}$/u';
 
@@ -112,10 +116,119 @@ final class XmlFeed
             return self::refused(FeedReader::ENTITY_REFUSED);
         }
 
+        $map = new Mapping('');
+
+        return self::quietly(static fn () => self::stream(
+            $path,
+            $paths['record'],
+            $paths['fields'],
+            static fn (array $values) => $map->apply(self::row($paths['fields'], $values)),
+            FeedReader::MAX_RECORDS
+        ));
+    }
+
+    /**
+     * The first records' raw values, every match of every path, for showing what a feed holds.
+     *
+     * @param string $mapping a record line and field lines
+     *
+     * @return array{records: array<int,array<int,array<int,string>>>, error: ?string} per record,
+     *         field line index => values
+     */
+    public static function sample(string $path, string $mapping, int $limit): array
+    {
+        $paths = self::paths($mapping);
+        if ($paths['error'] !== null) {
+            return self::refused($paths['error']);
+        }
+
+        return self::quietly(static fn () => self::stream($path, $paths['record'], $paths['fields'], static fn (array $values) => $values, $limit - 1));
+    }
+
+    /**
+     * Every element path in the start of a feed, from the root.
+     *
+     * @return array{elements: array<string,array{count: int, parent: bool, text: bool, attrs: array<string,true>}>, error: ?string}
+     */
+    public static function outline(string $path): array
+    {
+        if (FeedReader::declaresEntity($path)) {
+            return array('elements' => array(), 'error' => FeedReader::ENTITY_REFUSED);
+        }
+
+        return self::quietly(static function () use ($path): array {
+            $xml = new XMLReader();
+            if (!@$xml->open($path, null, LIBXML_NONET)) {
+                return array('elements' => array(), 'error' => 'The feed is not XML.');
+            }
+            $elements = array();
+            $stack    = array();
+            $seen     = 0;
+            while ($seen < self::OUTLINE_ELEMENTS && @$xml->read()) {
+                if ($xml->nodeType === XMLReader::DOC_TYPE) {
+                    $xml->close();
+
+                    return array('elements' => array(), 'error' => FeedReader::ENTITY_REFUSED);
+                }
+                if ($xml->nodeType === XMLReader::TEXT || $xml->nodeType === XMLReader::CDATA) {
+                    $key = implode('/', array_slice($stack, 0, $xml->depth));
+                    if (isset($elements[$key])) {
+                        $elements[$key]['text'] = true;
+                    }
+                    continue;
+                }
+                if ($xml->nodeType !== XMLReader::ELEMENT) {
+                    continue;
+                }
+                if ($xml->depth >= self::MAX_DEPTH) {
+                    $xml->close();
+
+                    return array('elements' => array(), 'error' => 'The feed nests more than ' . self::MAX_DEPTH . ' elements deep.');
+                }
+                $seen++;
+                array_splice($stack, $xml->depth);
+                $parent          = implode('/', $stack);
+                $stack[]         = $xml->name;
+                $key             = implode('/', $stack);
+                if (!isset($elements[$key])) {
+                    if (count($elements) >= self::OUTLINE_PATHS) {
+                        continue;
+                    }
+                    $elements[$key] = array('count' => 0, 'parent' => false, 'text' => false, 'attrs' => array());
+                }
+                $elements[$key]['count']++;
+                if (isset($elements[$parent])) {
+                    $elements[$parent]['parent'] = true;
+                }
+                while ($xml->moveToNextAttribute()) {
+                    if ($xml->name !== 'xmlns' && $xml->prefix !== 'xmlns' && count($elements[$key]['attrs']) < 50) {
+                        $elements[$key]['attrs'][$xml->name] = true;
+                    }
+                }
+                $xml->moveToElement();
+            }
+            // Stopping at the limit says nothing about the rest of the file.
+            $broken = $seen < self::OUTLINE_ELEMENTS && FeedReader::brokenXml();
+            $xml->close();
+            if ($broken || $elements === array()) {
+                return array('elements' => array(), 'error' => FeedReader::BROKEN_XML);
+            }
+
+            return array('elements' => $elements, 'error' => null);
+        });
+    }
+
+    /**
+     * Run with libxml's errors collected, not printed.
+     *
+     * @return array<string,mixed>
+     */
+    private static function quietly(callable $read): array
+    {
         $internal = libxml_use_internal_errors(true);
         libxml_clear_errors();
         try {
-            return self::stream($path, $paths['record'], $paths['fields']);
+            return $read();
         } finally {
             libxml_clear_errors();
             libxml_use_internal_errors($internal);
@@ -126,15 +239,17 @@ final class XmlFeed
      * @param array<int,string>                                                  $recordSteps
      * @param array<int,array{steps: array<int,string>, attr: ?string, name: string}> $fields
      *
-     * @return array{records: array<int,array<string,mixed>>, error: ?string}
+     * @param callable $shape what one record's values become
+     * @param int      $limit stop once there are more records than this
+     *
+     * @return array{records: array<int,mixed>, error: ?string}
      */
-    private static function stream(string $path, array $recordSteps, array $fields): array
+    private static function stream(string $path, array $recordSteps, array $fields, callable $shape, int $limit): array
     {
         $xml = new XMLReader();
         if (!@$xml->open($path, null, LIBXML_NONET)) {
             return self::refused('The feed is not XML.');
         }
-        $map     = new Mapping('');
         $records = array();
         $stack   = array();  // depth => array(qualified name, local name)
         $start   = null;     // depth of the open record element
@@ -143,7 +258,7 @@ final class XmlFeed
         $size    = 0;
         $closed  = false;
 
-        while (count($records) <= FeedReader::MAX_RECORDS && @$xml->read()) {
+        while (count($records) <= $limit && @$xml->read()) {
             $type   = $xml->nodeType;
             $depth  = $xml->depth;
             $closed = $closed || FeedReader::closesRoot($xml);
@@ -208,14 +323,14 @@ final class XmlFeed
                 self::keep($values, $i, $text, $size);
             }
             if ($depth === $start) {
-                $records[] = $map->apply(self::row($fields, $values));
+                $records[] = $shape($values);
                 $start     = null;
             }
         }
         $xml->close();
 
         // A broken feed must not pass as a short one: the listings it lost would be deactivated.
-        if (count($records) <= FeedReader::MAX_RECORDS && (!$closed || FeedReader::brokenXml())) {
+        if (count($records) <= $limit && (!$closed || FeedReader::brokenXml())) {
             return self::refused(FeedReader::BROKEN_XML);
         }
         if ($records === array()) {

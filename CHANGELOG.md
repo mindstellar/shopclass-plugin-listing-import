@@ -6,6 +6,7 @@ XML feeds, and word of how imports went.
 
 ### New
 - XML feeds: name the record element and a path for each field.
+- *Read the feed* on a source lists the feed's field names, to match to ours in a table.
 - A source can e-mail the admin when an import fails, at most once a day.
 - Webhook event `ext.listing-import.run_finished`.
 - Dashboard panel with the last runs (Shopclass 7.3).
