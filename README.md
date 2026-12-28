@@ -1,6 +1,6 @@
 # Listing Import
 
-Imports listings from other systems into Shopclass, through a keyed REST API or scheduled JSON, NDJSON, CSV and RSS feeds. Every listing goes through the same checks as one posted by hand: moderation, spam checks, listing limits and expiry.
+Imports listings from other systems into Shopclass, through a keyed REST API or scheduled JSON, NDJSON, CSV and RSS feeds, XML included. Every listing goes through the same checks as one posted by hand: moderation, spam checks, listing limits and expiry.
 
 ![Import sources](assets/screenshot-1.png)
 
@@ -32,7 +32,7 @@ Find everything under Plugins → Listing import: *Sources*, *Import a file*, *S
 **Pull a feed**
 
 1. Open Plugins → Listing import → Sources and press *Add source*.
-2. Give the feed address, its format and how often to fetch it. Formats: JSON, NDJSON, CSV, or another Shopclass site's RSS. Limit: 5,000 records and 20 MB.
+2. Give the feed address, its format and how often to fetch it. Formats: JSON, NDJSON, CSV, XML, or another Shopclass site's RSS. Limit: 5,000 records and 20 MB.
 3. If the feed names fields differently, map them one per line:
 
 ```
@@ -43,6 +43,18 @@ Cost = price.amount
 ```
 
 4. Press *Preview* to see what a fetch would import. Nothing changes. Press *Fetch now* to queue a fetch at once.
+
+**XML feeds.** Name the element that holds one record, then a path for each field inside it:
+
+```
+shop/product = record
+@id = external_id
+details/name = title
+details/text = description
+photos/photo/@src = images
+```
+
+A path is element names joined by `/`, with `@name` for an attribute. A name without a prefix matches any namespace. Only the paths you list are read. A feed with a DOCTYPE is refused.
 
 A JSON feed can be a plain list or an object holding one list, such as `{"products": [...]}`.
 
@@ -68,7 +80,13 @@ Only admin keys can hold these permissions. Request limits are the site's, under
 
 **Import a file**
 
-Open Plugins → Listing import → Import a file. Upload a JSON, NDJSON, CSV or RSS file (up to 20 MB and 5,000 records) and choose its source. The preview shows how each record would be imported. Nothing changes until you press *Import*. Listings the file leaves out are not touched.
+Open Plugins → Listing import → Import a file. Upload a JSON, NDJSON, CSV, XML or RSS file (up to 20 MB and 5,000 records) and choose its source. The preview shows how each record would be imported. Nothing changes until you press *Import*. Listings the file leaves out are not touched.
+
+**Know when an import ends**
+
+- Tick *E-mail me when an import fails* on a source. The site's contact address gets a mail when the feed cannot be read or most records fail, at most once a day.
+- Webhooks: subscribe an endpoint to `ext.listing-import.run_finished` under Settings → API. It fires for feeds, batches, files and the command line, not for single API records.
+- On Shopclass 7.3 the dashboard shows the last runs.
 
 ## How it works
 

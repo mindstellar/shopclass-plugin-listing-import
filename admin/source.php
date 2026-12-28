@@ -12,6 +12,7 @@
 use mindstellar\listingimport\Admin\Guard;
 use mindstellar\listingimport\Admin\SourceForm;
 use mindstellar\listingimport\Admin\Sources;
+use mindstellar\listingimport\Plugin;
 
 if (!defined('ABS_PATH')) {
     exit('Direct access is not allowed.');
@@ -22,7 +23,10 @@ if (!Guard::view(__('Only an administrator can manage import sources.', 'listing
 
 $id     = Sources::editId();
 $page   = SourceForm::register($id);
-$values = Sources::$retry ?? osc_settings_values($page, $id);
+$values = Sources::$retry ?? array_merge(
+    osc_settings_values($page, $id),
+    array('b_mail_on_fail' => $id !== null && Plugin::notifier()->mails($id))
+);
 
 osc_admin_page_head(Sources::editTitle(), array(
     array('label' => __('Back to sources', 'listing-import'), 'url' => osc_route_admin_url(Sources::ROUTE), 'variant' => 'dim'),

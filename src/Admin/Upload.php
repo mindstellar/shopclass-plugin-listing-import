@@ -12,6 +12,7 @@
 namespace mindstellar\listingimport\Admin;
 
 use mindstellar\listingimport\Feed\FeedReader;
+use mindstellar\listingimport\Feed\XmlFeed;
 use mindstellar\listingimport\Import\DbStore;
 use mindstellar\listingimport\Images\Fetcher;
 use mindstellar\listingimport\Import\Source;
@@ -127,6 +128,7 @@ final class Upload
             'json'          => __('JSON: a list of records', 'listing-import'),
             'ndjson'        => __('NDJSON: one record per line', 'listing-import'),
             'csv'           => __('CSV: one record per row, a header row naming the fields', 'listing-import'),
+            'xml'           => __('XML: with the source\'s field names', 'listing-import'),
             'shopclass-rss' => __('RSS from another Shopclass site', 'listing-import'),
         );
     }
@@ -150,12 +152,18 @@ final class Upload
         if ($file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file((string)$file['tmp_name'])) {
             return __('The file did not arrive. Try again.', 'listing-import');
         }
-        if ((new DbStore())->source(Params::getParamInt('source')) === null) {
+        $source = (new DbStore())->source(Params::getParamInt('source'));
+        if ($source === null) {
             return __('Choose a source that is switched on.', 'listing-import');
         }
         $format = Params::getParamString('format');
         if ($format === '') {
-            $format = self::EXTENSIONS[strtolower(pathinfo((string)$file['name'], PATHINFO_EXTENSION))] ?? '';
+            $extension = strtolower(pathinfo((string)$file['name'], PATHINFO_EXTENSION));
+            $format    = self::EXTENSIONS[$extension] ?? '';
+            // A source that names a record element reads .xml files its own way.
+            if ($extension === 'xml' && XmlFeed::paths($source->mapping)['error'] === null) {
+                $format = 'xml';
+            }
         }
         if (!isset(self::formats()[$format]) || $format === '') {
             return __('Choose the file\'s format: its name does not say.', 'listing-import');

@@ -36,6 +36,8 @@ final class Batch
 
     private Listings $listings;
 
+    private ?Notifier $notifier;
+
     /** @var callable(string, array<string,mixed>): mixed */
     private $enqueue;
 
@@ -44,9 +46,11 @@ final class Batch
      * @param Store         $store
      * @param Listings      $listings the listings a finished feed run takes off the site
      * @param callable|null $enqueue  queues a job; osc_job_enqueue() by default
+     * @param Notifier|null $notifier told when a run ends
      */
-    public function __construct(Importer $importer, Store $store, Listings $listings, ?callable $enqueue = null)
+    public function __construct(Importer $importer, Store $store, Listings $listings, ?callable $enqueue = null, ?Notifier $notifier = null)
     {
+        $this->notifier = $notifier;
         $this->importer = $importer;
         $this->store    = $store;
         $this->listings = $listings;
@@ -146,6 +150,15 @@ final class Batch
         if (!$this->store->closeIfDone($runId) || $source === null) {
             return;
         }
+        $this->retireUnseen($runId, $source);
+        $run = $this->notifier === null ? null : $this->store->run($runId);
+        if ($run !== null) {
+            $this->notifier->runFinished($source, $run);
+        }
+    }
+
+    private function retireUnseen(int $runId, Source $source): void
+    {
         $run = $this->store->run($runId);
         if ($run === null || $run['s_trigger'] !== 'pull' || (int)$run['b_dry_run'] === 1 || (int)$run['i_total'] === 0
             || ($source->policy['missing'] ?? Source::MISSING_DEACTIVATE) !== Source::MISSING_DEACTIVATE

@@ -18,6 +18,7 @@ use mindstellar\listingimport\Import\Batch;
 use mindstellar\listingimport\Import\CoreListings;
 use mindstellar\listingimport\Import\DbStore;
 use mindstellar\listingimport\Import\Importer;
+use mindstellar\listingimport\Import\Notifier;
 use mindstellar\listingimport\Import\Pull;
 use mindstellar\listingimport\Resolve\DbLookups;
 use mindstellar\listingimport\Resolve\Resolver;
@@ -64,6 +65,13 @@ final class Plugin
      */
     public static function uninstall(): void
     {
+        try {
+            foreach (osc_db_select('SELECT pk_i_id FROM ' . DB_TABLE_PREFIX . 't_listing_import_source') as $row) {
+                self::notifier()->forget((int)$row['pk_i_id']);
+            }
+        } catch (\Exception $e) {
+            // The tables are already gone.
+        }
         Schema::drop();
         foreach (array('schema', 'retention_days', 'rate_limit') as $name) {
             osc_delete_preference($name, self::PAGE);
@@ -101,7 +109,7 @@ final class Plugin
      */
     public static function batch(): Batch
     {
-        return new Batch(self::importer(), new DbStore(), new CoreListings());
+        return new Batch(self::importer(), new DbStore(), new CoreListings(), null, self::notifier());
     }
 
     /**
@@ -114,7 +122,28 @@ final class Plugin
         return new Pull(
             new Fetcher(new AddressGuard(), new CurlTransport(30), self::tempDir(), 20971520),
             self::batch(),
-            new DbStore()
+            new DbStore(),
+            null,
+            self::notifier()
+        );
+    }
+
+    /**
+     * Failure mail and the webhook event, through core's own helpers.
+     *
+     * @return Notifier
+     */
+    public static function notifier(): Notifier
+    {
+        return new Notifier(
+            static fn (string $subject, array $lines) => osc_mail_admin($subject, $lines),
+            function_exists('osc_webhook_emit') ? 'osc_webhook_emit' : null,
+            static fn (string $name) => (string)osc_get_preference($name, self::PAGE),
+            static function (string $name, ?string $value): void {
+                $value === null
+                    ? osc_delete_preference($name, self::PAGE)
+                    : osc_set_preference($name, $value, self::PAGE);
+            }
         );
     }
 

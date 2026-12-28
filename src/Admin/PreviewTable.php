@@ -45,6 +45,7 @@ final class PreviewTable
             'category' => __('Category', 'listing-import'),
             'place'    => __('Place', 'listing-import'),
             'price'    => __('Price', 'listing-import'),
+            'photos'   => __('Photos', 'listing-import'),
             'notes'    => __('Notes', 'listing-import'),
         );
         echo '<div class="table-contains-actions osc-table-stack"><table class="table"><thead><tr>';
@@ -57,17 +58,22 @@ final class PreviewTable
             $fields   = $result['fields'] ?? array();
             $title    = is_array($record['title'] ?? null) ? (string)reset($record['title']) : (string)($record['title'] ?? '');
             $notes    = $result['errors'] + $result['warnings'];
+            $text     = is_array($record['description'] ?? null) ? reset($record['description']) : ($record['description'] ?? '');
+            $text     = is_string($text) ? mb_strimwidth(trim(strip_tags($text)), 0, 120, '…') : '';
+            $photos   = count(array_filter((array)($record['images'] ?? array()), 'is_string'));
             $category = empty($fields['catId']) ? array() : (array)Category::getInstance()->findByPrimaryKey((int)$fields['catId']);
             [$state, $word] = $words[$result['status']];
 
             echo '<tr><td data-col-name="' . osc_esc_html($cols['record']) . '">' . osc_esc_html($title)
-                . '<br><small class="text-muted text-break">' . osc_esc_html($result['external_id']) . '</small></td>';
+                . '<br><small class="text-muted text-break">' . osc_esc_html($result['external_id']) . '</small>'
+                . ($text === '' ? '' : '<br><small class="text-break">' . osc_esc_html($text) . '</small>') . '</td>';
             echo '<td data-col-name="' . osc_esc_html($cols['status']) . '">';
             osc_admin_status($state, $word);
             echo '</td><td data-col-name="' . osc_esc_html($cols['category']) . '">' . osc_esc_html((string)($category['s_name'] ?? '')) . '</td>';
             echo '<td data-col-name="' . osc_esc_html($cols['place']) . '">'
                 . osc_esc_html(implode(', ', array_filter(array($fields['city'] ?? '', $fields['region'] ?? '', $fields['countryId'] ?? '')))) . '</td>';
             echo '<td data-col-name="' . osc_esc_html($cols['price']) . '">' . osc_esc_html(trim(($fields['price'] ?? '') . ' ' . ($fields['currency'] ?? ''))) . '</td>';
+            echo '<td data-col-name="' . osc_esc_html($cols['photos']) . '">' . $photos . '</td>';
             echo '<td data-col-name="' . osc_esc_html($cols['notes']) . '"><small>' . implode('<br>', array_map(
                 static fn ($field, $message) => osc_esc_html($field . ': ' . $message),
                 array_keys($notes),

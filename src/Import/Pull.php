@@ -33,6 +33,8 @@ final class Pull
 
     private Store $store;
 
+    private ?Notifier $notifier;
+
     /** @var callable(string, array<string,mixed>): mixed */
     private $enqueue;
 
@@ -41,9 +43,11 @@ final class Pull
      * @param Batch         $batch
      * @param Store         $store
      * @param callable|null $enqueue queues a job; osc_job_enqueue() by default
+     * @param Notifier|null $notifier told when a feed cannot be read
      */
-    public function __construct(Downloader $downloader, Batch $batch, Store $store, ?callable $enqueue = null)
+    public function __construct(Downloader $downloader, Batch $batch, Store $store, ?callable $enqueue = null, ?Notifier $notifier = null)
     {
+        $this->notifier   = $notifier;
         $this->downloader = $downloader;
         $this->batch      = $batch;
         $this->store      = $store;
@@ -79,6 +83,9 @@ final class Pull
         $read = $this->read($source);
         if ($read['error'] !== null) {
             $this->store->scheduleNext($source->id, self::next($source), 'Not fetched: ' . $read['error']);
+            if ($this->notifier !== null) {
+                $this->notifier->fetchFailed($source, $read['error']);
+            }
 
             return array('run_id' => null, 'records' => 0, 'error' => $read['error']);
         }

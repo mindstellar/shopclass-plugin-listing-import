@@ -109,6 +109,9 @@ pin('one menu group, a post handler per screen group, and a declared header per 
 ), array($GLOBALS['__hooks']['admin_menu_init'] ?? null, $GLOBALS['__hooks']['init_admin'] ?? null));
 pin('the help and upload screens are admin route files', array('listing-import/admin/help.php', 'listing-import/admin/upload.php'), array($GLOBALS['__routes'][\mindstellar\listingimport\Admin\Menu::HELP_ROUTE][2] ?? null, $GLOBALS['__routes'][\mindstellar\listingimport\Admin\Upload::ROUTE][2] ?? null));
 
+pin('its webhook event is offered to the site', array(\mindstellar\listingimport\Import\Notifier::EVENT), array_keys(call_user_func($GLOBALS['__hooks']['filter:api_webhook_events'][0], array())));
+check('without core\'s dashboard widget event there is no widget', !isset($GLOBALS['__hooks']['admin_dashboard_widgets']));
+
 harness_section('migrations');
 
 $files = array_values(array_diff(scandir(Schema::dir()), array('.', '..')));

@@ -13,7 +13,7 @@
     "csv",
     "rss"
   ],
-  "short_description": "Import listings from other systems through the site's REST API or scheduled JSON, CSV and RSS feeds.",
+  "short_description": "Import listings from other systems through the site's REST API or scheduled JSON, CSV, XML and RSS feeds.",
   "icon": "assets/icon.svg",
   "screenshots": [
     {
@@ -22,7 +22,7 @@
     },
     {
       "src": "assets/screenshot-2.png",
-      "caption": "Fetch a JSON, CSV or RSS feed on a schedule"
+      "caption": "Fetch a JSON, CSV, XML or RSS feed on a schedule"
     },
     {
       "src": "assets/screenshot-3.png",

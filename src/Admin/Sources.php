@@ -13,6 +13,7 @@ namespace mindstellar\listingimport\Admin;
 
 use mindstellar\listingimport\Import\DbStore;
 use mindstellar\listingimport\Import\Pull;
+use mindstellar\listingimport\Plugin;
 use Params;
 
 /**
@@ -118,6 +119,7 @@ final class Sources
 
             return;
         }
+        Plugin::notifier()->setMail((int)($result['id'] ?? $id), !empty($result['values']['b_mail_on_fail']));
         osc_add_flash_ok_message(__('The source is saved.', 'listing-import'), 'admin');
         osc_redirect_to(osc_route_admin_url(self::ROUTE));
     }
@@ -144,6 +146,7 @@ final class Sources
             osc_db_execute('DELETE FROM ' . $p . $table . ' WHERE fk_i_source_id = ?', array($id));
         }
         osc_db_execute('DELETE FROM ' . $p . 'source WHERE pk_i_id = ?', array($id));
+        Plugin::notifier()->forget($id);
         osc_add_flash_ok_message(__('The source is deleted. Its listings stay on the site.', 'listing-import'), 'admin');
     }
 }

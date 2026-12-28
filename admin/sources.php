@@ -25,6 +25,7 @@ $formats = array(
     'json'          => 'JSON',
     'ndjson'        => 'NDJSON',
     'csv'           => 'CSV',
+    'xml'           => 'XML',
     'shopclass-rss' => __('Shopclass RSS', 'listing-import'),
 );
 

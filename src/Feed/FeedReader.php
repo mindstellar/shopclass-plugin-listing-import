@@ -15,16 +15,18 @@ use mindstellar\listingimport\Record\FileReader;
 use XMLReader;
 
 /**
- * Reads a downloaded feed into records: JSON, NDJSON, CSV or another Shopclass site's RSS.
+ * Reads a downloaded feed into records: JSON, NDJSON, CSV, XML or another Shopclass site's RSS.
  */
 final class FeedReader
 {
     /** The most records one feed may hold. */
     public const MAX_RECORDS = 5000;
 
+    public const ENTITY_REFUSED = 'The feed declares a DOCTYPE or an entity; refused.';
+
     /**
      * @param string $path    the downloaded file
-     * @param string $format  json, ndjson, csv or shopclass-rss
+     * @param string $format  json, ndjson, csv, xml or shopclass-rss
      * @param string $mapping field names, as the admin wrote them
      *
      * @return array{records: array<int,array<string,mixed>>, error: ?string}
@@ -42,6 +44,9 @@ final class FeedReader
                 break;
             case 'csv':
                 $read = self::csv($path, $map);
+                break;
+            case 'xml':
+                $read = XmlFeed::read($path, $mapping);
                 break;
             case 'shopclass-rss':
                 $read = self::rss($path);
@@ -122,9 +127,8 @@ final class FeedReader
      */
     private static function rss(string $path): array
     {
-        $head = (string)file_get_contents($path, false, null, 0, 4096);
-        if (stripos($head, '<!DOCTYPE') !== false || stripos($head, '<!ENTITY') !== false) {
-            return array('records' => array(), 'error' => 'The feed declares a DOCTYPE or an entity; refused.');
+        if (self::declaresEntity($path)) {
+            return array('records' => array(), 'error' => self::ENTITY_REFUSED);
         }
 
         $xml = new XMLReader();
@@ -138,7 +142,7 @@ final class FeedReader
             if ($xml->nodeType === XMLReader::DOC_TYPE) {
                 $xml->close();
 
-                return array('records' => array(), 'error' => 'The feed declares a DOCTYPE or an entity; refused.');
+                return array('records' => array(), 'error' => self::ENTITY_REFUSED);
             }
             $isXml = $isXml || $xml->nodeType === XMLReader::ELEMENT;
             if ($xml->nodeType !== XMLReader::ELEMENT || $xml->localName !== 'item') {
@@ -166,6 +170,14 @@ final class FeedReader
         }
 
         return array('records' => $records, 'error' => null);
+    }
+
+    /** Whether the start of an XML file declares a DOCTYPE or an entity. */
+    public static function declaresEntity(string $path): bool
+    {
+        $head = (string)file_get_contents($path, false, null, 0, 4096);
+
+        return stripos($head, '<!DOCTYPE') !== false || stripos($head, '<!ENTITY') !== false;
     }
 
     /**

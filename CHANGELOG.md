@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+XML feeds, and word of how imports went.
+
+### New
+- XML feeds: name the record element and a path for each field.
+- A source can e-mail the admin when an import fails, at most once a day.
+- Webhook event `ext.listing-import.run_finished`.
+- Dashboard panel with the last runs (Shopclass 7.3).
+
 ## 0.3.3
 
 ### Changed

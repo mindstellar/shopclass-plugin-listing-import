@@ -22,7 +22,8 @@ if (!Guard::view(__('Only an administrator can manage import sources.', 'listing
     return;
 }
 
-$source = (new DbStore())->source(Params::getParamInt('id'));
+// A switched-off source previews too, so its field names can be tried first.
+$source = (new DbStore())->anySource(Params::getParamInt('id'));
 osc_admin_page_head(__('Feed preview', 'listing-import'), array(
     array('label' => __('Back to sources', 'listing-import'), 'url' => osc_route_admin_url(Sources::ROUTE), 'variant' => 'dim'),
 ));

@@ -28,12 +28,27 @@ final class Mapping
      */
     public function __construct(string $text)
     {
+        foreach (self::pairs($text) as [$theirs, $ours]) {
+            $this->names[mb_strtolower($theirs)] = $ours;
+        }
+    }
+
+    /**
+     * The mapping's lines as written, in order.
+     *
+     * @return array<int,array{0: string, 1: string}> their name, our name
+     */
+    public static function pairs(string $text): array
+    {
+        $pairs = array();
         foreach (preg_split('/\r\n|\n|\r/', $text) as $line) {
             $parts = explode('=', $line, 2);
             if (count($parts) === 2 && trim($parts[0]) !== '' && trim($parts[1]) !== '') {
-                $this->names[mb_strtolower(trim($parts[0]))] = trim($parts[1]);
+                $pairs[] = array(trim($parts[0]), trim($parts[1]));
             }
         }
+
+        return $pairs;
     }
 
     /**

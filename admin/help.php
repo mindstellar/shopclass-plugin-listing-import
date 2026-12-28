@@ -174,14 +174,16 @@ $table(array(__('Status', 'listing-import'), __('Code', 'listing-import'), __('W
 
 osc_admin_form_section(__('Fetch a feed', 'listing-import'), array('spaced' => true));
 ?>
-    <p><?php _e('Add a source that fetches a feed: its address, its format and how often. Formats: JSON, NDJSON, CSV, or another Shopclass site\'s RSS. When the feed names its fields differently, map them one per line:', 'listing-import'); ?></p>
+    <p><?php _e('Add a source that fetches a feed: its address, its format and how often. Formats: JSON, NDJSON, CSV, XML, or another Shopclass site\'s RSS. When the feed names its fields differently, map them one per line:', 'listing-import'); ?></p>
     <?php $code("id = external_id\nHeadline = title\nTown = location.city\nCost = price.amount"); ?>
+    <p><?php _e('For XML, name the element that holds one record, then a path for each field inside it. Use "@name" for an attribute. Every element an "images" path finds is a photo. A feed with a DOCTYPE is refused.', 'listing-import'); ?></p>
+    <?php $code("shop/product = record\n@id = external_id\ndetails/name = title\ndetails/text = description\nprice/@currency = price.currency\nprice = price.amount\nphotos/photo/@src = images"); ?>
     <p><?php _e('Preview shows what a fetch would import, without changing anything. A listing whose record leaves the feed is deactivated, not deleted, and comes back with its record. A listing deleted in the admin stays deleted until its record changes. If most records in a fetch fail, nothing is deactivated.', 'listing-import'); ?></p>
 <?php
 
 osc_admin_form_section(__('Import a file', 'listing-import'), array('spaced' => true));
 ?>
-    <p><?php _e('Under Import a file, upload a JSON, NDJSON, CSV or RSS file and choose the source it belongs to. You see how each record would be imported before anything changes. Listings the file leaves out are not touched.', 'listing-import'); ?></p>
+    <p><?php _e('Under Import a file, upload a JSON, NDJSON, CSV, XML or RSS file and choose the source it belongs to. You see how each record would be imported before anything changes. Listings the file leaves out are not touched.', 'listing-import'); ?></p>
 <?php
 
 osc_admin_form_section(__('Command line', 'listing-import'), array('spaced' => true));

@@ -12,6 +12,7 @@
 namespace mindstellar\listingimport\Admin;
 
 use mindstellar\security\AddressGuard;
+use mindstellar\listingimport\Feed\XmlFeed;
 use mindstellar\listingimport\Import\Source;
 
 /**
@@ -24,7 +25,7 @@ final class SourceForm
 
     public const TABLE = 't_listing_import_source';
 
-    public const FORMATS = array('json', 'ndjson', 'csv', 'shopclass-rss');
+    public const FORMATS = array('json', 'ndjson', 'csv', 'xml', 'shopclass-rss');
 
     /** The row being edited, or null when one is being added. */
     private static $id = null;
@@ -79,13 +80,14 @@ final class SourceForm
                 'json'          => __('JSON: a list of records', 'listing-import'),
                 'ndjson'        => __('NDJSON: one record per line', 'listing-import'),
                 'csv'           => __('CSV: one record per row, a header row naming the fields', 'listing-import'),
+                'xml'           => __('XML: you name the record element and the fields', 'listing-import'),
                 'shopclass-rss' => __('RSS from another Shopclass site', 'listing-import'),
             ))
                 ->dependsOn('e_kind', 'pull')
                 ->default('json')
-            ->textarea('s_mapping', __('Field names', 'listing-import'), __('Only when the feed names its fields differently. One per line: their name = our name, e.g. "Headline = title" or "Town = location.city".', 'listing-import'))
+            ->textarea('s_mapping', __('Field names', 'listing-import'), __('One per line: their name = our name, e.g. "Headline = title" or "Town = location.city". For XML, name the record element and a path for each field: "shop/product = record", "@id = external_id", "details/name = title", "photos/photo/@src = images".', 'listing-import'))
                 ->dependsOn('e_kind', 'pull')
-                ->set('rows', 4)
+                ->set('rows', 8)
             ->number('i_interval_minutes', __('Fetch every (minutes)', 'listing-import'))
                 ->dependsOn('e_kind', 'pull')
                 ->default(360)
@@ -97,6 +99,11 @@ final class SourceForm
             ))
                 ->dependsOn('e_kind', 'pull')
                 ->default(Source::MISSING_DEACTIVATE)
+
+            ->checkbox('b_mail_on_fail', __('E-mail me when an import fails', 'listing-import'), __('Sent to the site\'s contact address when the feed cannot be read or most records fail. At most one a day.', 'listing-import'))
+                ->rowLabel(__('Alerts', 'listing-import'))
+                ->default(0)
+                ->persist(false)
 
             ->group(__('Defaults', 'listing-import'), __('Used when a record does not say.', 'listing-import'))
             ->select('fk_i_category_id', __('Category', 'listing-import'), $none + self::categories())
@@ -174,6 +181,13 @@ final class SourceForm
             $check = (new AddressGuard())->check((string)$values['s_url']);
             if (!$check['ok']) {
                 return __('Feed address:', 'listing-import') . ' ' . $check['error'];
+            }
+        }
+
+        if (($values['e_kind'] ?? '') === 'pull' && ($values['s_format'] ?? '') === 'xml') {
+            $paths = XmlFeed::paths((string)($values['s_mapping'] ?? ''));
+            if ($paths['error'] !== null) {
+                return __('Field names:', 'listing-import') . ' ' . $paths['error'];
             }
         }
 

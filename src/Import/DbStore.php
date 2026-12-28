@@ -35,6 +35,14 @@ final class DbStore implements Store
         return $row === null ? null : Source::fromRow($row);
     }
 
+    /** A source whether or not it is switched on. */
+    public function anySource(int $id): ?Source
+    {
+        $row = osc_db_select_one('SELECT * FROM ' . $this->t('source') . ' WHERE pk_i_id = ?', array($id));
+
+        return $row === null ? null : Source::fromRow($row);
+    }
+
     public function sourceForKey(int $credentialId): ?Source
     {
         $row = osc_db_select_one(
